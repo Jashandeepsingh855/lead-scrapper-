@@ -34,7 +34,6 @@ export async function POST(request: NextRequest) {
       bodyJson = {};
     }
 
-    const action = String(bodyJson.action || "append");
     const rawLead = bodyJson.lead as Record<string, unknown> | undefined;
     const rawLeads = (bodyJson.leads as Record<string, unknown>[] | undefined) || (rawLead ? [rawLead] : []);
 

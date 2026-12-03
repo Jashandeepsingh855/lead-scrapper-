@@ -1,22 +1,17 @@
 @import "tailwindcss";
 
-/* ── Burnt Peach + Deep Steel Blue theme override ── */
-@theme {
-  /* Burnt Peach #FE8254 as the orange scale */
-  --color-orange-200: #ffd0bc;
-  --color-orange-300: #ffb196;
-  --color-orange-400: #FE8254;
-  --color-orange-500: #fe6e38;
-  --color-orange-950: #2d150c;
+@theme inline {
+  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html,
   body {
-    height: 100%;
-    background-color: #1e3540;
-    color: #f1f5f9;
-    color-scheme: dark;
+    min-height: 100%;
+    background-color: #18191C;
+    color: #18191C;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -28,28 +23,23 @@
   }
 }
 
-/* Base motion curve from landing-page-design B7 */
-:root {
-  --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Subtle flat dark scrollbars for edge-to-edge layout */
+/* Crisp minimal scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #1e3540;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #496570;
+  background: #D4D7DD;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #547076;
+  background: #9CA3AF;
 }
 
 @media (prefers-reduced-motion: reduce) {

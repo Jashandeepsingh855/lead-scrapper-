@@ -1,22 +1,23 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { SmoothScrollProvider } from "@/components/SmoothScroll";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: "--font-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+  variable: "--font-mono",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "LeadFlow | Local Business Lead Generation & WhatsApp Outreach",
+  title: "LeadFlow | Local Lead Generation & Outreach Dashboard",
   description:
-    "Local business lead scraper and WhatsApp outreach dashboard with automatic Apify multi-key rotation and Apple + Android contacts sync.",
+    "Neo-fintech local business lead scraper and WhatsApp outreach dashboard with Apify multi-key rotation, dual VCF contact export, and live Google Sheets sync.",
 };
 
 export default function RootLayout({
@@ -25,10 +26,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} min-h-screen bg-[#1e3540] font-sans text-slate-100 antialiased selection:bg-orange-400/25 selection:text-orange-200`}
-        style={{ fontFamily: "var(--font-geist-sans), system-ui, sans-serif" }}
+        className={`${plusJakarta.variable} ${geistMono.variable} min-h-screen bg-[#18191C] font-sans text-[#18191C] antialiased selection:bg-[#B8D4F8] selection:text-[#18191C]`}
       >
         <SmoothScrollProvider>{children}</SmoothScrollProvider>
       </body>

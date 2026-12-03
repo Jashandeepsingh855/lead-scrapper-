@@ -1,0 +1,497 @@
+"use client";
+
+import React from "react";
+import {
+  AlertCircle,
+  Compass,
+  Key,
+  MapPin,
+  MessageSquare,
+  RotateCcw,
+  Search,
+  Smartphone,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+
+const PRESET_LIMITS = [15, 25, 50, 100];
+
+interface ScrapeModalProps {
+  open: boolean;
+  onClose: () => void;
+  searchQuery: string;
+  setSearchQuery: (v: string) => void;
+  recentSearches: string[];
+  maxResults: number;
+  setMaxResults: (v: number) => void;
+  effectiveLocation: string;
+  locationOverride: string;
+  setLocationOverride: (v: string) => void;
+  pitchTemplate: string;
+  setPitchTemplate: (v: string) => void;
+  onInsertVariable: (token: string) => void;
+  isScraping: boolean;
+  errorMessage: string | null;
+  onSubmit: (e: React.FormEvent) => void;
+  onOpenKeyModal: () => void;
+}
+
+export function ScrapeModal({
+  open,
+  onClose,
+  searchQuery,
+  setSearchQuery,
+  recentSearches,
+  maxResults,
+  setMaxResults,
+  effectiveLocation,
+  locationOverride,
+  setLocationOverride,
+  pitchTemplate,
+  setPitchTemplate,
+  onInsertVariable,
+  isScraping,
+  errorMessage,
+  onSubmit,
+  onOpenKeyModal,
+}: ScrapeModalProps) {
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18191C]/60 p-4 backdrop-blur-[3px]">
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <div
+        data-lenis-prevent
+        className="relative z-10 max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[28px] bg-white p-6 shadow-2xl sm:p-7"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-4 border-b border-[#EEF0F4] pb-4">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#18191C] text-[#F7F3E8]">
+              <Compass className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-lg font-extrabold tracking-tight text-[#18191C]">
+                Scrape Google Maps Leads
+              </h3>
+              <p className="text-xs font-medium text-slate-500">
+                Enter any niche and city to pull verified numbers straight to your workspace
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C] transition hover:bg-[#E5E7EB]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={onSubmit} className="mt-5 space-y-4">
+          {/* Search Query Input */}
+          <div className="space-y-2">
+            <label htmlFor="modalSearchQuery" className="block text-xs font-bold text-[#18191C]">
+              Search Query (Niche + City)
+            </label>
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-4 h-4 w-4 text-slate-400" />
+              <input
+                id="modalSearchQuery"
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Type any business category and city..."
+                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-10 pl-11 text-sm font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+                required
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear query"
+                  className="absolute right-3 rounded-full p-1 text-slate-400 hover:bg-[#E5E7EB] hover:text-[#18191C]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Real User Recent Searches (no hardcoded cities) */}
+            {recentSearches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] font-semibold text-slate-400">Recent:</span>
+                {recentSearches.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setSearchQuery(item)}
+                    className="cursor-pointer rounded-full bg-[#F4F5F7] px-3 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-[#18191C] hover:text-white"
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 2-Column Bento Controls */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Left Bento Card: Max Leads Count */}
+            <div className="flex flex-col justify-between rounded-3xl bg-[#F1EEFC]/75 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <label htmlFor="modalMaxResults" className="flex items-center gap-1.5 text-xs font-bold text-[#18191C]">
+                  <Users className="h-3.5 w-3.5 text-[#3B2E7E]" />
+                  Max Leads Count
+                </label>
+                <span className="rounded-full bg-white/80 px-2 py-0.5 font-mono text-[10px] font-bold text-[#3B2E7E]">
+                  1–500
+                </span>
+              </div>
+
+              <input
+                id="modalMaxResults"
+                type="number"
+                min={1}
+                max={500}
+                value={maxResults || ""}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value, 10);
+                  setMaxResults(Number.isNaN(val) ? 0 : Math.max(1, Math.min(val, 500)));
+                }}
+                placeholder="20"
+                className="w-full rounded-2xl border border-[#DDD6FE] bg-white px-3.5 py-2.5 font-mono text-base font-extrabold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C]"
+              />
+
+              <div className="flex items-center gap-1.5">
+                {PRESET_LIMITS.map((limit) => (
+                  <button
+                    key={limit}
+                    type="button"
+                    onClick={() => setMaxResults(limit)}
+                    className={`flex-1 cursor-pointer rounded-full py-1.5 font-mono text-[11px] font-bold transition ${
+                      maxResults === limit
+                        ? "bg-[#18191C] text-white shadow-xs"
+                        : "bg-white/85 text-slate-600 hover:bg-white hover:text-[#18191C]"
+                    }`}
+                  >
+                    {limit}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Bento Card: Target Location */}
+            <div className="flex flex-col justify-between rounded-3xl bg-[#EFF6FF] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <label htmlFor="modalLocationInput" className="flex items-center gap-1.5 text-xs font-bold text-[#18191C]">
+                  <MapPin className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                  Target City / Area
+                </label>
+                {locationOverride && (
+                  <button
+                    type="button"
+                    onClick={() => setLocationOverride("")}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#18191C] hover:bg-slate-100"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" /> Auto
+                  </button>
+                )}
+              </div>
+
+              <input
+                id="modalLocationInput"
+                type="text"
+                value={effectiveLocation}
+                onChange={(e) => setLocationOverride(e.target.value)}
+                placeholder="Auto-detected from query"
+                className="w-full rounded-2xl border border-[#BFDBFE] bg-white px-3.5 py-2.5 text-sm font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C]"
+              />
+
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/80 px-3 py-2 text-[11px] text-slate-500">
+                <span className="shrink-0 font-medium">.vcf label:</span>
+                <span className="truncate font-mono font-bold text-[#18191C]">
+                  [Business] {effectiveLocation || "[City]"} 1
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Pitch Template Bento Card */}
+          <div className="rounded-3xl bg-[#FAF4E6]/80 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="modalPitchTemplate" className="flex items-center gap-1.5 text-xs font-bold text-[#18191C]">
+                <MessageSquare className="h-3.5 w-3.5 text-[#78350F]" />
+                Default WhatsApp Pitch
+              </label>
+              <div className="flex flex-wrap items-center gap-1">
+                {["{business_name}", "{location}", "{phone}"].map((token) => (
+                  <button
+                    key={token}
+                    type="button"
+                    onClick={() => onInsertVariable(token)}
+                    className="cursor-pointer rounded-full bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#78350F] transition hover:bg-[#18191C] hover:text-white"
+                  >
+                    +{token}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              id="modalPitchTemplate"
+              rows={3}
+              value={pitchTemplate}
+              onChange={(e) => setPitchTemplate(e.target.value)}
+              placeholder="Write your personalized WhatsApp outreach message..."
+              className="w-full resize-none rounded-2xl border border-[#FDE68A]/70 bg-white p-3.5 text-xs leading-relaxed text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C]"
+            />
+          </div>
+
+          {/* Error Alert */}
+          {errorMessage && (
+            <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 p-3.5 text-xs text-rose-800">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <div className="flex-1 space-y-1">
+                <p className="font-semibold">Scrape failed</p>
+                <p className="leading-relaxed">{errorMessage}</p>
+                {(errorMessage.includes("quota") ||
+                  errorMessage.includes("limit") ||
+                  errorMessage.includes("credit")) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenKeyModal();
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-100 px-3 py-1 font-semibold text-rose-900"
+                  >
+                    <Key className="h-3 w-3" /> Manage Key Pool
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Footer CTA */}
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="cursor-pointer rounded-full bg-[#F4F5F7] px-5 py-2.5 text-xs font-bold text-[#18191C] transition hover:bg-[#E5E7EB]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isScraping || !searchQuery.trim()}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#18191C] px-6 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#2A2C32] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {isScraping ? (
+                <>
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  Crawling Google Maps...
+                </>
+              ) : (
+                <>
+                  <Search className="h-3.5 w-3.5 text-[#B8D4F8]" />
+                  Run Apify Scraper
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface KeyPoolModalProps {
+  open: boolean;
+  onClose: () => void;
+  keyInputText: string;
+  setKeyInputText: (v: string) => void;
+  isValidatingKey: boolean;
+  keyValidationStatus: string | null;
+  customKeys: string[];
+  onAddSingleKey: () => void;
+  onRemoveCustomKey: (idx: number) => void;
+}
+
+export function KeyPoolModal({
+  open,
+  onClose,
+  keyInputText,
+  setKeyInputText,
+  isValidatingKey,
+  keyValidationStatus,
+  customKeys,
+  onAddSingleKey,
+  onRemoveCustomKey,
+}: KeyPoolModalProps) {
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18191C]/60 p-4 backdrop-blur-[3px]">
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <div
+        data-lenis-prevent
+        className="relative z-10 w-full max-w-lg rounded-[28px] bg-white p-6 shadow-2xl space-y-4"
+      >
+        <div className="flex items-center justify-between border-b border-[#EEF0F4] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#18191C] text-[#F7F3E8]">
+              <Key className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#18191C]">Apify Free Keys Pool</h3>
+              <p className="text-xs text-slate-500">Automatic multi-account failover &amp; rotation</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Key Pool modal"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C] hover:bg-[#E5E7EB]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-[#FAF4E6] p-3.5 text-xs leading-relaxed text-[#78350F]">
+          <strong>Auto-Failover:</strong> When a free Apify key hits its monthly credit limit or rate cap, LeadFlow automatically rotates to the next key in this pool without stopping your crawl.
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-[#18191C]">Add Apify API Token</label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={keyInputText}
+              onChange={(e) => setKeyInputText(e.target.value)}
+              placeholder="apify_api_xxxxxxxxxxxxxxxxxxxxxxxx"
+              className="flex-1 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2 font-mono text-xs text-[#18191C] outline-none focus:border-[#18191C] focus:bg-white"
+            />
+            <button
+              type="button"
+              disabled={isValidatingKey || !keyInputText.trim()}
+              onClick={onAddSingleKey}
+              className="rounded-full bg-[#18191C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2C32] disabled:opacity-40"
+            >
+              {isValidatingKey ? "Checking..." : "Verify & Add"}
+            </button>
+          </div>
+          {keyValidationStatus && (
+            <p className="text-xs font-medium text-emerald-700">{keyValidationStatus}</p>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-[#18191C]">
+            Active Pool ({customKeys.length} browser keys + env keys)
+          </span>
+          <div className="max-h-44 overflow-y-auto rounded-2xl bg-[#F8F9FB] p-2 divide-y divide-[#EEF0F4]">
+            <div className="flex items-center justify-between px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="font-mono text-[#18191C]">Primary Key (.env.local)</span>
+              </div>
+              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                System
+              </span>
+            </div>
+
+            {customKeys.map((key, idx) => (
+              <div key={key} className="flex items-center justify-between px-3 py-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span className="font-mono text-[#18191C]">
+                    Key #{idx + 2}: {key.slice(0, 12)}...{key.slice(-4)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRemoveCustomKey(idx)}
+                  className="text-slate-400 hover:text-rose-600"
+                  title="Remove key"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full bg-[#18191C] px-5 py-2 text-xs font-semibold text-white"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AndroidGuideModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18191C]/60 p-4 backdrop-blur-[3px]">
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <div className="relative z-10 w-full max-w-md rounded-[28px] bg-white p-6 shadow-2xl space-y-4">
+        <div className="flex items-center justify-between border-b border-[#EEF0F4] pb-3">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-5 w-5 text-[#18191C]" />
+            <h3 className="text-sm font-bold text-[#18191C]">How to Sync on Android</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close guide"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <ol className="space-y-3 text-xs text-slate-600">
+          {[
+            "Click Android / Google (.vcf) to download the sequential contact file.",
+            "On your Android phone, tap the downloaded .vcf file in Files or Notifications.",
+            "Choose Google Contacts or Device Contacts to import all leads at once.",
+            "Or visit contacts.google.com on desktop and click Import for instant sync.",
+          ].map((step, i) => (
+            <li key={i} className="flex items-start gap-2.5">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#18191C] font-mono text-[11px] font-bold text-white">
+                {i + 1}
+              </span>
+              <span className="leading-relaxed">{step}</span>
+            </li>
+          ))}
+        </ol>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full bg-[#18191C] px-5 py-2 text-xs font-semibold text-white"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

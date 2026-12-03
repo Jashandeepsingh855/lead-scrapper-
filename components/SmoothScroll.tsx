@@ -7,27 +7,21 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 export function SmoothScrollProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
-    // Register GSAP ScrollTrigger
     gsap.registerPlugin(ScrollTrigger);
 
-    // Initialize Lenis
     const lenis = new Lenis({
-      duration: 1.1,
+      duration: 1.05,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       orientation: "vertical",
       gestureOrientation: "vertical",
       smoothWheel: true,
-      touchMultiplier: 2,
-      prevent: (node) => {
-        return (
-          node.hasAttribute?.("data-lenis-prevent") ||
-          Boolean(node.closest?.("[data-lenis-prevent]")) ||
-          Boolean(node.closest?.(".overflow-auto, .overflow-y-auto, .overflow-x-auto, textarea, input, select"))
-        );
-      },
+      touchMultiplier: 1.8,
+      prevent: (node) =>
+        node.hasAttribute?.("data-lenis-prevent") ||
+        Boolean(node.closest?.("[data-lenis-prevent]")) ||
+        Boolean(node.closest?.("textarea, select")),
     });
 
-    // Seamless sync between Lenis and GSAP ScrollTrigger
     lenis.on("scroll", ScrollTrigger.update);
 
     const tickerCallback = (time: number) => {

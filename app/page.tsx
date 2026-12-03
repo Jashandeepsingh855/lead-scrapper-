@@ -1,38 +1,33 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
-  AlertCircle,
-  ArrowRight,
   Check,
   CheckCircle2,
   Compass,
   Copy,
-  Database,
   Download,
   ExternalLink,
   FileDown,
-  Filter,
-  Globe,
-  Info,
   Key,
-  MapPin,
+  LayoutGrid,
+  ListChecks,
   MessageSquare,
-  Phone,
+  Plus,
   RefreshCw,
-  RotateCcw,
   Search,
-  Settings2,
-  ShieldCheck,
+  Send,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Star,
   Trash2,
-  Users,
-  X,
+  TrendingUp,
 } from "lucide-react";
 import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
-import type { CRMLead, CRMStatusFilter } from "@/lib/crm-types";
+import type { CRMCheckField, CRMLead, CRMStatusFilter } from "@/lib/crm-types";
 import {
   buildSequentialContactName,
   downloadVcf,
@@ -45,6 +40,7 @@ import {
 } from "@/lib/whatsapp";
 import {
   appendLeadsToSheet,
+  buildLeadNotes,
   exportCSV,
   filterByStatus,
   scrapedToCRM,
@@ -52,41 +48,49 @@ import {
   syncLeadToSheet,
 } from "@/lib/crm";
 import CRMTable from "@/components/CRMTable";
+import LeadDrawer from "@/components/LeadDrawer";
+import {
+  AndroidGuideModal,
+  KeyPoolModal,
+  ScrapeModal,
+} from "@/components/DashboardModals";
 
-const DEFAULT_PITCH_TEMPLATE = `Hi {cafe_name} team! Came across your place on Google Maps in {location} and loved what you're doing. Quick question — are you looking to bring in more repeat local customers this month?`;
+const DEFAULT_PITCH_TEMPLATE = `Hi {business_name} team! Came across your listing in {location} on Google Maps. Quick question — are you looking to bring in more local customers this month?`;
 
-const QUICK_SEARCH_PROMPTS = [
-  "cafes in hanumangarh",
-  "restaurants in jaipur",
-  "dentists in south delhi",
-  "bakeries in sri ganganagar",
-  "gyms in chandigarh",
+type NavView = "overview" | "pipeline" | "settings";
+type Timeframe = "TODAY" | "7D" | "ALL";
+type OverviewFilter = "all" | "pending" | "msg_sent" | "replied" | "demo_sent" | "delivered" | "starred";
+
+const ROW_STAGE_PILLS: { key: CRMCheckField; label: string; activeCls: string }[] = [
+  { key: "msg_sent", label: "Msg Sent", activeCls: "bg-[#F1EEFC] text-[#3B2E7E]" },
+  { key: "replied", label: "Replied", activeCls: "bg-[#E9F7EF] text-[#14532D]" },
+  { key: "demo_sent", label: "Demo", activeCls: "bg-[#FAF4E6] text-[#78350F]" },
+  { key: "delivered", label: "Delivered", activeCls: "bg-[#18191C] text-white" },
 ];
 
-const PRESET_LIMITS = [15, 25, 50, 100];
-
 export default function LeadDashboardPage() {
-  const [searchQuery, setSearchQuery] = useState("cafes in hanumangarh");
+  // Navigation & UI Modals
+  const [navView, setNavView] = useState<NavView>("overview");
+  const [isScrapeModalOpen, setIsScrapeModalOpen] = useState(false);
+  const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
+  const [showAndroidGuide, setShowAndroidGuide] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<ScrapedLead | null>(null);
+  const [showSearchInput, setShowSearchInput] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Scraper & Pitch State
+  const [searchQuery, setSearchQuery] = useState("");
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [maxResults, setMaxResults] = useState<number>(20);
   const [locationOverride, setLocationOverride] = useState<string>("");
-
-  // Persist custom WhatsApp pitch template across page refreshes
   const [pitchTemplate, setPitchTemplate] = useState<string>(DEFAULT_PITCH_TEMPLATE);
-
-  // Persist scraped leads array across page refreshes
   const [leads, setLeads] = useState<ScrapedLead[]>([]);
-
-  const [scrapeStats, setScrapeStats] = useState<{
-    totalRaw: number;
-    filteredOut: number;
-  } | null>(null);
-
+  const [scrapeStats, setScrapeStats] = useState<{ totalRaw: number; filteredOut: number } | null>(null);
   const [isScraping, setIsScraping] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Key Pool State
   const [customKeys, setCustomKeys] = useState<string[]>([]);
-  const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [keyInputText, setKeyInputText] = useState("");
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null);
   const [isValidatingKey, setIsValidatingKey] = useState(false);
@@ -98,29 +102,127 @@ export default function LeadDashboardPage() {
     rotationMessage?: string;
   } | null>(null);
 
-  // ── CRM Pipeline State ──────────────────────────────────────────────────
-  const [viewMode, setViewMode] = useState<"scraper" | "crm">("scraper");
+  // CRM & Google Sheets State
   const [crmLeads, setCrmLeads] = useState<CRMLead[]>([]);
   const [crmCityFilter, setCrmCityFilter] = useState<string>("all");
   const [crmStatusFilter, setCrmStatusFilter] = useState<CRMStatusFilter>("all");
   const [crmSearch, setCrmSearch] = useState<string>("");
   const [crmSortMode, setCrmSortMode] = useState<"recent" | "progress">("recent");
-  const [isSyncingSheet, setIsSyncingSheet] = useState<boolean>(false);
+  const [isSyncingSheet, setIsSyncingSheet] = useState(false);
   const [sheetSyncStatus, setSheetSyncStatus] = useState<string | null>(null);
-  const [isMounted, setIsMounted] = useState(false);
+  const [syncPulse, setSyncPulse] = useState(false);
 
-  // Sync crmLeads to localStorage
+  // Overview Interactions & Persistence
+  const [timeframe, setTimeframe] = useState<Timeframe>("TODAY");
+  const [tableFilter, setTableFilter] = useState("");
+  const [overviewFilter, setOverviewFilter] = useState<OverviewFilter>("all");
+  const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
+  const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [downloadSuccessPlatform, setDownloadSuccessPlatform] = useState<VcfPlatform | null>(null);
+  const [isMounted, setIsMounted] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+
+  const bentoGridRef = useRef<HTMLDivElement>(null);
+
+  const triggerSyncPulse = useCallback(() => {
+    setSyncPulse(true);
+    setTimeout(() => setSyncPulse(false), 1800);
+  }, []);
+
+  // Safe client hydration on mount (prevents SSR hydration mismatch)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      setIsMounted(true);
+      setNowMs(Date.now());
+      try {
+        const savedPitch = localStorage.getItem("leadflow_pitch_template");
+        if (
+          savedPitch &&
+          savedPitch.trim() &&
+          !savedPitch.includes("Came across your place on Google Maps")
+        ) {
+          setPitchTemplate(savedPitch);
+        }
+
+        const savedLeads = localStorage.getItem("leadflow_saved_leads");
+        if (savedLeads) {
+          const parsed = JSON.parse(savedLeads);
+          if (Array.isArray(parsed) && parsed.length > 0) setLeads(parsed);
+        }
+
+        const savedStats = localStorage.getItem("leadflow_saved_stats");
+        if (savedStats) setScrapeStats(JSON.parse(savedStats));
+
+        const savedKeys = localStorage.getItem("leadflow_apify_keys");
+        if (savedKeys) {
+          const parsed = JSON.parse(savedKeys);
+          if (Array.isArray(parsed) && parsed.length > 0) setCustomKeys(parsed);
+        }
+
+        const savedCrm = localStorage.getItem("leadflow_crm_leads");
+        if (savedCrm) {
+          const parsed = JSON.parse(savedCrm);
+          if (Array.isArray(parsed) && parsed.length > 0) setCrmLeads(parsed);
+        }
+
+        const savedOpened = localStorage.getItem("leadflow_opened_ids");
+        if (savedOpened) {
+          const parsed = JSON.parse(savedOpened);
+          if (Array.isArray(parsed)) setOpenedIds(new Set(parsed));
+        }
+
+        const savedStarred = localStorage.getItem("leadflow_starred_ids");
+        if (savedStarred) {
+          const parsed = JSON.parse(savedStarred);
+          if (Array.isArray(parsed)) setStarredIds(new Set(parsed));
+        }
+
+        const savedQuery = localStorage.getItem("leadflow_last_query");
+        if (savedQuery) setSearchQuery(savedQuery);
+
+        const savedRecent = localStorage.getItem("leadflow_recent_searches");
+        if (savedRecent) {
+          const parsed = JSON.parse(savedRecent);
+          if (Array.isArray(parsed)) setRecentSearches(parsed);
+        }
+      } catch {}
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  // Persist states cleanly after mount
   useEffect(() => {
     if (!isMounted) return;
     try {
-      if (crmLeads.length > 0) {
-        localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
-      }
+      localStorage.setItem("leadflow_pitch_template", pitchTemplate);
+      localStorage.setItem("leadflow_opened_ids", JSON.stringify(Array.from(openedIds)));
+      localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
+      localStorage.setItem("leadflow_last_query", searchQuery);
+      localStorage.setItem("leadflow_recent_searches", JSON.stringify(recentSearches));
+      if (leads.length > 0) localStorage.setItem("leadflow_saved_leads", JSON.stringify(leads));
+      if (scrapeStats) localStorage.setItem("leadflow_saved_stats", JSON.stringify(scrapeStats));
+      if (crmLeads.length > 0) localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
     } catch {}
-  }, [crmLeads, isMounted]);
+  }, [isMounted, pitchTemplate, openedIds, starredIds, searchQuery, recentSearches, leads, scrapeStats, crmLeads]);
 
-  // Load from Google Sheet on start
+  // Fetch initial Key Pool & Google Sheet leads
   useEffect(() => {
+    fetch("/api/keys")
+      .then((res) => res.json())
+      .then((data: { totalConfigured?: number; keys?: { maskedToken: string }[] }) => {
+        if (data && typeof data.totalConfigured === "number") {
+          setActiveKeyInfo((prev) => ({
+            index: 0,
+            masked: data.keys?.[0]?.maskedToken || "ENV KEY",
+            total: Math.max(data.totalConfigured ?? 1, 1),
+            keyRotated: prev?.keyRotated,
+            rotationMessage: prev?.rotationMessage,
+          }));
+        }
+      })
+      .catch(() => {});
+
     fetch("/api/leads")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -139,18 +241,367 @@ export default function LeadDashboardPage() {
       .catch(() => {});
   }, []);
 
-  function handleUpdateCRMLead(id: string, patch: Partial<CRMLead>) {
-    setCrmLeads((prev) =>
-      prev.map((l) => (l.id === id ? { ...l, ...patch, last_updated: new Date().toISOString() } : l))
-    );
+  // ⌘K / Ctrl+K Quick Search Shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowSearchInput(true);
+        setTimeout(() => searchInputRef.current?.focus(), 40);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // GSAP Staggered Entrance for Bento Cards & Lead Rows
+  useEffect(() => {
+    if (!isMounted || navView !== "overview") return;
+    gsap.registerPlugin(ScrollTrigger);
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        ".bento-card",
+        { y: 18, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.45, stagger: 0.05, ease: "power3.out", clearProps: "transform" }
+      );
+      gsap.fromTo(
+        ".lead-row",
+        { y: 12, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.35,
+          stagger: { each: 0.035, amount: 0.35 },
+          ease: "power3.out",
+          clearProps: "transform",
+        }
+      );
+    }, bentoGridRef);
+    return () => ctx.revert();
+  }, [isMounted, navView, leads.length, overviewFilter]);
+
+  // Derived Location
+  const autoDetectedLocation = useMemo(() => extractLocationFromQuery(searchQuery), [searchQuery]);
+  const effectiveLocation = locationOverride.trim() || autoDetectedLocation;
+
+  // Map CRM records by id or contact for instant row state lookup
+  const crmMap = useMemo(() => {
+    const m = new Map<string, CRMLead>();
+    for (const c of crmLeads) {
+      if (c.id) m.set(c.id, c);
+      if (c.contact) m.set(c.contact, c);
+    }
+    return m;
+  }, [crmLeads]);
+
+  const getCrmForLead = useCallback(
+    (lead: ScrapedLead): CRMLead | undefined =>
+      crmMap.get(lead.id) || crmMap.get(lead.whatsappPhone) || crmMap.get(lead.phone),
+    [crmMap]
+  );
+
+  // Filtered Leads for Overview List
+  const filteredLeads = useMemo(() => {
+    const q = tableFilter.trim().toLowerCase();
+    return leads
+      .map((lead, index) => ({ lead, index }))
+      .filter(({ lead, index }) => {
+        const crm = getCrmForLead(lead);
+        const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
+
+        if (overviewFilter === "pending" && isSent) return false;
+        if (overviewFilter === "msg_sent" && !isSent) return false;
+        if (overviewFilter === "replied" && !crm?.replied) return false;
+        if (overviewFilter === "demo_sent" && !crm?.demo_sent) return false;
+        if (overviewFilter === "delivered" && !crm?.delivered) return false;
+        if (overviewFilter === "starred" && !starredIds.has(lead.id)) return false;
+
+        if (!q) return true;
+        const serial = buildSequentialContactName(lead.title, effectiveLocation, index + 1).toLowerCase();
+        return (
+          serial.includes(q) ||
+          lead.title.toLowerCase().includes(q) ||
+          lead.phone.toLowerCase().includes(q) ||
+          (lead.address?.toLowerCase().includes(q) ?? false) ||
+          (lead.category?.toLowerCase().includes(q) ?? false)
+        );
+      });
+  }, [leads, tableFilter, overviewFilter, openedIds, starredIds, effectiveLocation, getCrmForLead]);
+
+  // Metrics Calculation for Bento Cards
+  const bentoMetrics = useMemo(() => {
+    const total = leads.length || crmLeads.length;
+    const activeSet = leads.length > 0 ? leads.map((l) => getCrmForLead(l)) : crmLeads;
+
+    let msgSent = 0;
+    let replied = 0;
+    let demoOrDelivered = 0;
+    let sentToday = 0;
+    let sent7D = 0;
+    const todayStr = nowMs > 0 ? new Date(nowMs).toISOString().slice(0, 10) : "";
+    const sevenDaysAgo = nowMs > 0 ? nowMs - 7 * 24 * 60 * 60 * 1000 : 0;
+
+    leads.forEach((l) => {
+      const c = getCrmForLead(l);
+      const sent = Boolean(c?.msg_sent || openedIds.has(l.id));
+      if (sent) {
+        msgSent++;
+        const ts = c?.msg_sent_at || c?.last_updated;
+        if (!ts || ts.slice(0, 10) === todayStr) sentToday++;
+        if (!ts || new Date(ts).getTime() >= sevenDaysAgo) sent7D++;
+      }
+      if (c?.replied) replied++;
+      if (c?.demo_sent || c?.delivered) demoOrDelivered++;
+    });
+
+    if (leads.length === 0) {
+      activeSet.forEach((c) => {
+        if (!c) return;
+        if (c.msg_sent) {
+          msgSent++;
+          const ts = c.msg_sent_at || c.last_updated;
+          if (ts && ts.slice(0, 10) === todayStr) sentToday++;
+          if (ts && new Date(ts).getTime() >= sevenDaysAgo) sent7D++;
+        }
+        if (c.replied) replied++;
+        if (c.demo_sent || c.delivered) demoOrDelivered++;
+      });
+    }
+
+    const timeframeSent = timeframe === "TODAY" ? sentToday : timeframe === "7D" ? sent7D : msgSent;
+    const denom = total || maxResults || 20;
+    const timeframeRate = denom > 0 ? Math.min(100, Math.round((timeframeSent / denom) * 100)) : 0;
+
+    return {
+      total,
+      msgSent,
+      replied,
+      demoOrDelivered,
+      timeframeSent,
+      timeframeDenom: total || maxResults,
+      timeframeRate,
+      msgRate: total > 0 ? Math.round((msgSent / total) * 100) : 0,
+      replyRate: msgSent > 0 ? Math.round((replied / msgSent) * 100) : 0,
+      convRate: total > 0 ? Math.round((demoOrDelivered / total) * 100) : 0,
+    };
+  }, [leads, crmLeads, openedIds, timeframe, maxResults, getCrmForLead, nowMs]);
+
+  // Next Batch of 5 unsent leads
+  const nextBatchLeads = useMemo(() => {
+    return leads
+      .filter((l) => {
+        const c = getCrmForLead(l);
+        return !c?.msg_sent && !openedIds.has(l.id);
+      })
+      .slice(0, 5);
+  }, [leads, openedIds, getCrmForLead]);
+
+  // CRM Pipeline derivations
+  const crmCities = useMemo(() => {
+    const s = new Set<string>();
+    crmLeads.forEach((l) => l.city?.trim() && s.add(l.city.trim()));
+    return Array.from(s).sort();
+  }, [crmLeads]);
+
+  const crmCounts = useMemo(() => ({
+    all: crmLeads.length,
+    ready: filterByStatus(crmLeads, "ready").length,
+    follow_up: filterByStatus(crmLeads, "follow_up").length,
+    active_replies: filterByStatus(crmLeads, "active_replies").length,
+    in_production: filterByStatus(crmLeads, "in_production").length,
+    completed: filterByStatus(crmLeads, "completed").length,
+  }), [crmLeads]);
+
+  const filteredCRMLeads = useMemo(() => {
+    let list = filterByStatus(crmLeads, crmStatusFilter);
+    if (crmCityFilter !== "all") {
+      list = list.filter((l) => l.city.toLowerCase() === crmCityFilter.toLowerCase());
+    }
+    const q = crmSearch.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (l) =>
+          l.business_name.toLowerCase().includes(q) ||
+          l.contact.toLowerCase().includes(q) ||
+          l.city.toLowerCase().includes(q) ||
+          l.niche.toLowerCase().includes(q) ||
+          (l.notes && l.notes.toLowerCase().includes(q))
+      );
+    }
+    if (crmSortMode === "recent") return sortByLastUpdated(list);
+    return [...list].sort((a, b) => {
+      const count = (x: CRMLead) =>
+        [x.msg_sent, x.replied, x.demo_sent, x.details_received, x.in_progress, x.delivered].filter(Boolean).length;
+      return count(b) - count(a);
+    });
+  }, [crmLeads, crmStatusFilter, crmCityFilter, crmSearch, crmSortMode]);
+
+  // Handlers
+  function handleUpdateCRMLead(id: string, patch: Partial<CRMLead>, fallbackLead?: ScrapedLead) {
+    const now = new Date().toISOString();
+    setCrmLeads((prev) => {
+      const idx = prev.findIndex((l) => l.id === id);
+      if (idx !== -1) {
+        return prev.map((l) => (l.id === id ? { ...l, ...patch, last_updated: now } : l));
+      }
+      if (fallbackLead) {
+        const base = scrapedToCRM(fallbackLead, searchQuery);
+        return [{ ...base, ...patch, last_updated: now }, ...prev];
+      }
+      return prev;
+    });
   }
 
-  function handleClearCRM() {
-    if (typeof window !== "undefined" && window.confirm("Clear all CRM leads from local storage?")) {
-      setCrmLeads([]);
-      try {
-        localStorage.removeItem("leadflow_crm_leads");
-      } catch {}
+  async function handleToggleStage(lead: ScrapedLead, field: CRMCheckField) {
+    const existing = getCrmForLead(lead);
+    const currentVal = Boolean(existing?.[field] || (field === "msg_sent" && openedIds.has(lead.id)));
+    const nextVal = !currentVal;
+    const now = new Date().toISOString();
+    const notes = existing?.notes || buildLeadNotes(lead);
+
+    const patch: Partial<CRMLead> = {
+      [field]: nextVal,
+      notes,
+      last_updated: now,
+      ...(field === "msg_sent" && nextVal ? { msg_sent_at: now } : {}),
+    };
+
+    if (field === "msg_sent") {
+      setOpenedIds((prev) => {
+        const next = new Set(prev);
+        if (nextVal) next.add(lead.id);
+        else next.delete(lead.id);
+        return next;
+      });
+    }
+
+    handleUpdateCRMLead(lead.id, patch, lead);
+    const fullRecord: CRMLead = {
+      ...(existing || scrapedToCRM(lead, searchQuery)),
+      ...patch,
+    };
+    const res = await syncLeadToSheet(fullRecord);
+    if (res.ok) triggerSyncPulse();
+  }
+
+  async function handleSaveNotes(lead: ScrapedLead, notes: string) {
+    const existing = getCrmForLead(lead);
+    const patch: Partial<CRMLead> = { notes, last_updated: new Date().toISOString() };
+    handleUpdateCRMLead(lead.id, patch, lead);
+    const fullRecord: CRMLead = {
+      ...(existing || scrapedToCRM(lead, searchQuery)),
+      ...patch,
+    };
+    const res = await syncLeadToSheet(fullRecord);
+    if (res.ok) triggerSyncPulse();
+  }
+
+  async function handleSendWhatsApp(
+    lead: ScrapedLead,
+    mode: "desktop" | "web",
+    customMessage?: string
+  ) {
+    const msg =
+      customMessage ?? renderPitchMessage(pitchTemplate, lead.title, effectiveLocation, lead);
+    const url =
+      mode === "desktop"
+        ? buildWhatsAppDesktopUrl(lead.whatsappPhone, msg)
+        : buildWhatsAppWebUrl(lead.whatsappPhone, msg);
+
+    setOpenedIds((prev) => new Set([...prev, lead.id]));
+    const existing = getCrmForLead(lead);
+    const now = new Date().toISOString();
+    const addressNotes = existing?.notes || buildLeadNotes(lead);
+
+    const record: CRMLead = {
+      ...(existing || scrapedToCRM(lead, searchQuery)),
+      business_name: lead.title,
+      city: effectiveLocation || existing?.city || "Local",
+      niche: lead.category || existing?.niche || "Business",
+      contact: lead.whatsappPhone || lead.phone,
+      msg_sent: true,
+      notes: addressNotes,
+      msg_sent_at: now,
+      last_updated: now,
+    };
+
+    handleUpdateCRMLead(lead.id, record, lead);
+    syncLeadToSheet(record).then((r) => r.ok && triggerSyncPulse());
+
+    if (mode === "desktop") {
+      setTimeout(() => {
+        window.location.href = url;
+      }, 60);
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  async function handleRunScraper(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmedQuery = searchQuery.trim();
+    if (!trimmedQuery) {
+      setErrorMessage("Please enter a Google Maps search query.");
+      return;
+    }
+
+    setIsScraping(true);
+    setErrorMessage(null);
+    setDownloadSuccessPlatform(null);
+
+    try {
+      const response = await fetch("/api/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          searchQuery: trimmedQuery,
+          maxResults: Number.isFinite(maxResults) && maxResults > 0 ? maxResults : 20,
+          customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+        }),
+      });
+      const data = (await response.json()) as ScrapeResponseBody;
+      if (!response.ok) throw new Error(data.error || `Scraper failed (${response.status})`);
+
+      setLeads(data.leads);
+      setScrapeStats({ totalRaw: data.totalRaw, filteredOut: data.filteredOut });
+
+      if (data.leads.length > 0) {
+        const freshCRM = data.leads.map((l) => scrapedToCRM(l, trimmedQuery));
+        setCrmLeads((prev) => {
+          const ids = new Set(prev.map((p) => p.id));
+          const contacts = new Set(prev.map((p) => p.contact));
+          const toAdd = freshCRM.filter((x) => !ids.has(x.id) && !contacts.has(x.contact));
+          if (toAdd.length > 0) {
+            appendLeadsToSheet(toAdd).then(() => triggerSyncPulse());
+            setSheetSyncStatus(`Appended ${toAdd.length} leads to Sheet`);
+            setTimeout(() => setSheetSyncStatus(null), 4000);
+            return [...toAdd, ...prev];
+          }
+          return prev;
+        });
+      }
+
+      if (data.totalKeysConfigured) {
+        setActiveKeyInfo({
+          index: data.activeKeyIndex ?? 0,
+          masked: data.activeKeyMasked ?? "Key Active",
+          total: data.totalKeysConfigured,
+          keyRotated: data.keyRotated,
+          rotationMessage: data.rotationMessage,
+        });
+      }
+
+      setOpenedIds(new Set());
+      setTableFilter("");
+      setRecentSearches((prev) =>
+        [trimmedQuery, ...prev.filter((q) => q.toLowerCase() !== trimmedQuery.toLowerCase())].slice(0, 6)
+      );
+      setIsScrapeModalOpen(false);
+      setNavView("overview");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to run Apify scraper.");
+    } finally {
+      setIsScraping(false);
     }
   }
 
@@ -171,210 +622,39 @@ export default function LeadDashboardPage() {
           });
           return Array.from(map.values());
         });
-        setSheetSyncStatus(`Synced ${data.leads.length} leads with Google Sheet!`);
-      } else {
-        setSheetSyncStatus("Connected to Google Sheet (0 leads found).");
+        triggerSyncPulse();
+        setSheetSyncStatus(`Synced ${data.leads.length} leads`);
       }
     } catch (err) {
-      setSheetSyncStatus(err instanceof Error ? err.message : "Sync error");
+      setSheetSyncStatus(err instanceof Error ? err.message : "Sync failed");
     } finally {
       setIsSyncingSheet(false);
-      setTimeout(() => setSheetSyncStatus(null), 4000);
-    }
-  }
-
-  const crmCities = useMemo(() => {
-    const s = new Set<string>();
-    for (const l of crmLeads) {
-      if (l.city && l.city.trim()) s.add(l.city.trim());
-    }
-    return Array.from(s).sort();
-  }, [crmLeads]);
-
-  const crmCounts = useMemo(() => {
-    return {
-      all: crmLeads.length,
-      ready: filterByStatus(crmLeads, "ready").length,
-      follow_up: filterByStatus(crmLeads, "follow_up").length,
-      active_replies: filterByStatus(crmLeads, "active_replies").length,
-      in_production: filterByStatus(crmLeads, "in_production").length,
-      completed: filterByStatus(crmLeads, "completed").length,
-    };
-  }, [crmLeads]);
-
-  const filteredCRMLeads = useMemo(() => {
-    let list = filterByStatus(crmLeads, crmStatusFilter);
-    if (crmCityFilter !== "all") {
-      list = list.filter((l) => l.city.toLowerCase() === crmCityFilter.toLowerCase());
-    }
-    const q = crmSearch.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (l) =>
-          l.business_name.toLowerCase().includes(q) ||
-          l.contact.toLowerCase().includes(q) ||
-          l.city.toLowerCase().includes(q) ||
-          l.niche.toLowerCase().includes(q) ||
-          (l.notes && l.notes.toLowerCase().includes(q))
-      );
-    }
-    if (crmSortMode === "recent") {
-      return sortByLastUpdated(list);
-    }
-    return [...list].sort((a, b) => {
-      const pa = [a.msg_sent, a.replied, a.demo_sent, a.details_received, a.in_progress, a.delivered].filter(Boolean).length;
-      const pb = [b.msg_sent, b.replied, b.demo_sent, b.details_received, b.in_progress, b.delivered].filter(Boolean).length;
-      return pb - pa;
-    });
-  }, [crmLeads, crmStatusFilter, crmCityFilter, crmSearch, crmSortMode]);
-
-  // Filtering & Status State
-  const [tableFilter, setTableFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "contacted">("all");
-  const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [downloadSuccessPlatform, setDownloadSuccessPlatform] = useState<VcfPlatform | null>(null);
-  const [showAndroidGuide, setShowAndroidGuide] = useState(false);
-
-  // Safe client hydration on mount (prevents SSR hydration mismatch)
-  useEffect(() => {
-    setIsMounted(true);
-    try {
-      const savedPitch = localStorage.getItem("leadflow_pitch_template");
-      if (savedPitch && savedPitch.trim()) setPitchTemplate(savedPitch);
-
-      const savedLeads = localStorage.getItem("leadflow_saved_leads");
-      if (savedLeads) {
-        const parsed = JSON.parse(savedLeads);
-        if (Array.isArray(parsed) && parsed.length > 0) setLeads(parsed);
-      }
-
-      const savedStats = localStorage.getItem("leadflow_saved_stats");
-      if (savedStats) setScrapeStats(JSON.parse(savedStats));
-
-      const savedKeys = localStorage.getItem("leadflow_apify_keys");
-      if (savedKeys) {
-        const parsed = JSON.parse(savedKeys);
-        if (Array.isArray(parsed) && parsed.length > 0) setCustomKeys(parsed);
-      }
-
-      const savedCrm = localStorage.getItem("leadflow_crm_leads");
-      if (savedCrm) {
-        const parsed = JSON.parse(savedCrm);
-        if (Array.isArray(parsed) && parsed.length > 0) setCrmLeads(parsed);
-      }
-
-      const savedOpened = localStorage.getItem("leadflow_opened_ids");
-      if (savedOpened) {
-        const parsed = JSON.parse(savedOpened);
-        if (Array.isArray(parsed) && parsed.length > 0) setOpenedIds(new Set(parsed));
-      }
-    } catch {
-      // Ignore
-    }
-  }, []);
-
-  // Query backend for env-configured keys count on mount
-  useEffect(() => {
-    fetch("/api/keys")
-      .then((res) => res.json())
-      .then((data: { totalConfigured?: number; keys?: { maskedToken: string }[] }) => {
-        if (data && typeof data.totalConfigured === "number") {
-          setActiveKeyInfo((prev) => ({
-            index: 0,
-            masked: data.keys?.[0]?.maskedToken || "ENV KEY",
-            total: Math.max(data.totalConfigured ?? 1, 1),
-            keyRotated: prev?.keyRotated,
-            rotationMessage: prev?.rotationMessage,
-          }));
-        }
-      })
-      .catch(() => {
-        // Fallback
-      });
-  }, []);
-
-  // Save custom WhatsApp outreach pitch template to localStorage whenever it updates
-  useEffect(() => {
-    if (!isMounted) return;
-    try {
-      localStorage.setItem("leadflow_pitch_template", pitchTemplate);
-    } catch {
-      // Ignore
-    }
-  }, [pitchTemplate, isMounted]);
-
-  // Save scraped leads array to localStorage whenever leads update
-  useEffect(() => {
-    if (!isMounted) return;
-    try {
-      if (leads.length > 0) {
-        localStorage.setItem("leadflow_saved_leads", JSON.stringify(leads));
-      }
-    } catch {
-      // Ignore
-    }
-  }, [leads, isMounted]);
-
-  // Save scrape stats to localStorage whenever they update
-  useEffect(() => {
-    if (!isMounted) return;
-    try {
-      if (scrapeStats) {
-        localStorage.setItem("leadflow_saved_stats", JSON.stringify(scrapeStats));
-      }
-    } catch {
-      // Ignore
-    }
-  }, [scrapeStats, isMounted]);
-
-  // Save opened/contacted IDs to localStorage
-  useEffect(() => {
-    if (!isMounted) return;
-    try {
-      localStorage.setItem("leadflow_opened_ids", JSON.stringify(Array.from(openedIds)));
-    } catch {
-      // Ignore
-    }
-  }, [openedIds, isMounted]);
-
-  // Save custom keys to localStorage
-  function handleSaveCustomKeys(newKeys: string[]) {
-    setCustomKeys(newKeys);
-    try {
-      localStorage.setItem("leadflow_apify_keys", JSON.stringify(newKeys));
-    } catch {
-      // Ignore
+      setTimeout(() => setSheetSyncStatus(null), 3500);
     }
   }
 
   async function handleAddSingleKey() {
     const trimmed = keyInputText.trim();
     if (!trimmed) return;
-
     setIsValidatingKey(true);
     setKeyValidationStatus("Validating with Apify API...");
-
     try {
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: trimmed }),
       });
-      const data = (await res.json()) as {
-        valid: boolean;
-        username?: string;
-        plan?: string;
-        error?: string;
-      };
-
+      const data = (await res.json()) as { valid: boolean; username?: string; plan?: string; error?: string };
       if (!res.ok || !data.valid) {
-        setKeyValidationStatus(`Invalid key: ${data.error || "Token unauthorized"}`);
+        setKeyValidationStatus(`Invalid key: ${data.error || "Unauthorized"}`);
       } else {
         const updated = Array.from(new Set([...customKeys, trimmed]));
-        handleSaveCustomKeys(updated);
+        setCustomKeys(updated);
+        try {
+          localStorage.setItem("leadflow_apify_keys", JSON.stringify(updated));
+        } catch {}
         setKeyInputText("");
-        setKeyValidationStatus(`Verified key (${data.username} - ${data.plan} plan)`);
+        setKeyValidationStatus(`Verified (${data.username} · ${data.plan})`);
         setTimeout(() => setKeyValidationStatus(null), 3000);
       }
     } catch {
@@ -386,136 +666,10 @@ export default function LeadDashboardPage() {
 
   function handleRemoveCustomKey(index: number) {
     const updated = customKeys.filter((_, i) => i !== index);
-    handleSaveCustomKeys(updated);
-  }
-
-  // Location calculation
-  const autoDetectedLocation = useMemo(
-    () => extractLocationFromQuery(searchQuery),
-    [searchQuery]
-  );
-
-  const effectiveLocation =
-    locationOverride.trim().length > 0
-      ? locationOverride.trim()
-      : autoDetectedLocation;
-
-  // Filtered Leads
-  const filteredLeads = useMemo(() => {
-    const query = tableFilter.trim().toLowerCase();
-
-    return leads
-      .map((lead, index) => ({ lead, index }))
-      .filter(({ lead, index }) => {
-        const isContacted = openedIds.has(lead.id);
-
-        if (statusFilter === "pending" && isContacted) return false;
-        if (statusFilter === "contacted" && !isContacted) return false;
-
-        if (!query) return true;
-
-        const contactName = buildSequentialContactName(
-          lead.title,
-          effectiveLocation,
-          index + 1
-        ).toLowerCase();
-
-        return (
-          contactName.includes(query) ||
-          lead.title.toLowerCase().includes(query) ||
-          lead.phone.toLowerCase().includes(query) ||
-          (lead.address?.toLowerCase().includes(query) ?? false) ||
-          (lead.category?.toLowerCase().includes(query) ?? false)
-        );
-      });
-  }, [leads, tableFilter, statusFilter, openedIds, effectiveLocation]);
-
-  // Outreach progress calculation
-  const contactedCount = openedIds.size;
-  const contactedPercentage = leads.length > 0
-    ? Math.round((contactedCount / leads.length) * 100)
-    : 0;
-
-  async function handleRunScraper(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmedQuery = searchQuery.trim();
-    if (!trimmedQuery) {
-      setErrorMessage("Please enter a Google Maps search query.");
-      return;
-    }
-
-    setIsScraping(true);
-    setErrorMessage(null);
-    setDownloadSuccessPlatform(null);
-
+    setCustomKeys(updated);
     try {
-      const response = await fetch("/api/scrape", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          searchQuery: trimmedQuery,
-          maxResults: Number.isFinite(maxResults) && maxResults > 0 ? maxResults : 20,
-          customApiTokens: customKeys.length > 0 ? customKeys : undefined,
-        }),
-      });
-
-      const data = (await response.json()) as ScrapeResponseBody;
-
-      if (!response.ok) {
-        throw new Error(
-          data.error || `Scraper failed with status ${response.status}`
-        );
-      }
-
-      setLeads(data.leads);
-      setScrapeStats({
-        totalRaw: data.totalRaw,
-        filteredOut: data.filteredOut,
-      });
-
-      // ── Push into Multi-City CRM & Sync to Google Sheet ──
-      if (data.leads.length > 0) {
-        const freshCRM = data.leads.map((l) => scrapedToCRM(l, trimmedQuery));
-        setCrmLeads((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const existingContacts = new Set(prev.map((p) => p.contact));
-          const toAdd = freshCRM.filter(
-            (item) => !existingIds.has(item.id) && !existingContacts.has(item.contact)
-          );
-          if (toAdd.length > 0) {
-            // Background sync to Google Sheet
-            appendLeadsToSheet(toAdd);
-            setSheetSyncStatus(`✓ Appending ${toAdd.length} new leads to Google Sheet`);
-            setTimeout(() => setSheetSyncStatus(null), 4000);
-            return [...toAdd, ...prev];
-          }
-          return prev;
-        });
-      }
-
-      if (data.totalKeysConfigured) {
-        setActiveKeyInfo({
-          index: data.activeKeyIndex ?? 0,
-          masked: data.activeKeyMasked ?? "Key Active",
-          total: data.totalKeysConfigured,
-          keyRotated: data.keyRotated,
-          rotationMessage: data.rotationMessage,
-        });
-      }
-
-      setOpenedIds(new Set());
-      setTableFilter("");
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Failed to run Apify Google Maps scraper.";
-      setErrorMessage(msg);
-    } finally {
-      setIsScraping(false);
-    }
+      localStorage.setItem("leadflow_apify_keys", JSON.stringify(updated));
+    } catch {}
   }
 
   function handleTriggerDownload(platform: VcfPlatform) {
@@ -525,1442 +679,1101 @@ export default function LeadDashboardPage() {
     setTimeout(() => setDownloadSuccessPlatform(null), 3500);
   }
 
-  function handleOpenWhatsAppDesktop(lead: ScrapedLead) {
-    const personalizedMessage = renderPitchMessage(
-      pitchTemplate,
-      lead.title,
-      effectiveLocation,
-      lead
-    );
-    const protocolUrl = buildWhatsAppDesktopUrl(
-      lead.whatsappPhone,
-      personalizedMessage
-    );
-
-    setOpenedIds((prev) => new Set([...prev, lead.id]));
-
-    // Auto-tick Stage 1 (Msg Sent) & sync to Google Sheet
-    const now = new Date().toISOString();
-    const addressNotes = [
-      lead.address ? `Address: ${lead.address}` : "",
-      typeof lead.rating === "number" ? `★ ${lead.rating}${lead.reviewsCount ? ` (${lead.reviewsCount} reviews)` : ""}` : "",
-      lead.website ? `Web: ${lead.website}` : "",
-    ].filter(Boolean).join(" · ") || lead.address || "";
-
-    handleUpdateCRMLead(lead.id, { msg_sent: true, msg_sent_at: now, notes: addressNotes });
-    syncLeadToSheet({
-      id: lead.id,
-      business_name: lead.title,
-      city: effectiveLocation,
-      niche: lead.category || "Business",
-      contact: lead.whatsappPhone || lead.phone,
-      msg_sent: true,
-      replied: false,
-      demo_sent: false,
-      details_received: false,
-      in_progress: false,
-      delivered: false,
-      notes: addressNotes,
-      msg_sent_at: now,
-      last_updated: now,
-    });
-
-    window.location.href = protocolUrl;
+  function handleClearLeads() {
+    setLeads([]);
+    setScrapeStats(null);
+    setOpenedIds(new Set());
+    setTableFilter("");
+    try {
+      localStorage.removeItem("leadflow_saved_leads");
+      localStorage.removeItem("leadflow_saved_stats");
+      localStorage.removeItem("leadflow_opened_ids");
+    } catch {}
   }
 
-  function handleOpenWhatsAppWeb(lead: ScrapedLead) {
-    const personalizedMessage = renderPitchMessage(
-      pitchTemplate,
-      lead.title,
-      effectiveLocation,
-      lead
-    );
-    const webUrl = buildWhatsAppWebUrl(
-      lead.whatsappPhone,
-      personalizedMessage
-    );
+  function handleClearCRM() {
+    if (typeof window !== "undefined" && window.confirm("Clear local CRM cache? Your Google Sheet remains intact.")) {
+      setCrmLeads([]);
+      try {
+        localStorage.removeItem("leadflow_crm_leads");
+      } catch {}
+    }
+  }
 
-    setOpenedIds((prev) => new Set([...prev, lead.id]));
-
-    // Auto-tick Stage 1 (Msg Sent) & sync to Google Sheet
-    const now = new Date().toISOString();
-    const addressNotes = [
-      lead.address ? `Address: ${lead.address}` : "",
-      typeof lead.rating === "number" ? `★ ${lead.rating}${lead.reviewsCount ? ` (${lead.reviewsCount} reviews)` : ""}` : "",
-      lead.website ? `Web: ${lead.website}` : "",
-    ].filter(Boolean).join(" · ") || lead.address || "";
-
-    handleUpdateCRMLead(lead.id, { msg_sent: true, msg_sent_at: now, notes: addressNotes });
-    syncLeadToSheet({
-      id: lead.id,
-      business_name: lead.title,
-      city: effectiveLocation,
-      niche: lead.category || "Business",
-      contact: lead.whatsappPhone || lead.phone,
-      msg_sent: true,
-      replied: false,
-      demo_sent: false,
-      details_received: false,
-      in_progress: false,
-      delivered: false,
-      notes: addressNotes,
-      msg_sent_at: now,
-      last_updated: now,
+  function toggleStar(id: string) {
+    setStarredIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
-
-    window.open(webUrl, "_blank", "noopener,noreferrer");
   }
 
   async function handleCopyPhone(lead: ScrapedLead) {
     try {
       await navigator.clipboard.writeText(lead.phone);
       setCopiedId(lead.id);
-      setTimeout(() => setCopiedId(null), 1500);
-    } catch {
-      // Fallback
-    }
+      setTimeout(() => setCopiedId(null), 1400);
+    } catch {}
   }
 
-  function handleInsertVariable(token: string) {
-    setPitchTemplate((prev) =>
-      prev.includes(token) ? prev : `${prev.trim()} ${token}`
-    );
-  }
+  const selectedLeadCrm = selectedLead ? getCrmForLead(selectedLead) : undefined;
+  const selectedLeadSerial = selectedLead
+    ? buildSequentialContactName(
+        selectedLead.title,
+        effectiveLocation,
+        Math.max(0, leads.findIndex((l) => l.id === selectedLead.id)) + 1
+      )
+    : "";
 
-  function handleClearLeads() {
-    setLeads([]);
-    setScrapeStats(null);
-    setOpenedIds(new Set());
-    setTableFilter("");
-    setErrorMessage(null);
-    try {
-      localStorage.removeItem("leadflow_saved_leads");
-      localStorage.removeItem("leadflow_saved_stats");
-      localStorage.removeItem("leadflow_opened_ids");
-    } catch {
-      // Ignore
-    }
-  }
+  // Smooth Bezier curve coordinates driven by real outreach rate
+  const curveEndY = useMemo(
+    () => Math.round(68 - Math.min(44, bentoMetrics.timeframeRate * 0.44)),
+    [bentoMetrics.timeframeRate]
+  );
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-[#1e3540] text-slate-100 lg:h-screen lg:flex-row lg:overflow-hidden">
-      {/* Left Sidebar Control Panel */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-[#486470] bg-[#253d47] lg:h-full lg:w-[420px] lg:border-b-0 lg:border-r xl:w-[440px]">
-        {/* Brand Header */}
-        <div className="flex items-center justify-between border-b border-[#486470] bg-[#2a4250] px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-orange-400/30 bg-orange-950/20 shadow-sm">
-              <Sparkles className="h-5 w-5 text-orange-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold tracking-tight text-white">
-                  LeadFlow Outreach
-                </h1>
-                <span className="rounded bg-[#3b5762] px-1.5 py-0.5 font-mono text-[10px] text-orange-400">
-                  v2.0
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Maps Lead Scraper &amp; Dual Contact Sync
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#18191C] p-2 sm:p-4 flex flex-col lg:flex-row gap-2 sm:gap-3">
+      {/* LEFT OBSIDIAN NAVIGATION RAIL (72px wide on desktop, compact top bar on mobile) */}
+      <aside className="flex w-full shrink-0 items-center justify-between px-2 py-1.5 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:w-[72px] lg:flex-col lg:px-0 lg:pt-4 lg:pb-10">
+        {/* Top Warm Cream Brand Mark */}
+        <button
+          type="button"
+          onClick={() => setNavView("overview")}
+          className="flex h-10 w-10 lg:h-11 lg:w-11 items-center justify-center rounded-2xl bg-[#F7F3E8] text-[#18191C] shadow-sm transition hover:scale-105"
+          title="LeadFlow Overview"
+        >
+          <Sparkles className="h-4 w-4 lg:h-5 lg:w-5" />
+        </button>
 
-          {/* Key Pool Header Pill */}
+        {/* Center View Switcher Icons */}
+        <nav className="flex items-center gap-1.5 lg:flex-col lg:gap-3" aria-label="Workspace navigation">
+          {[
+            { id: "overview" as const, label: "Overview & Scraper", icon: LayoutGrid },
+            { id: "pipeline" as const, label: "Pipeline List", icon: ListChecks },
+            { id: "settings" as const, label: "Exports & Settings", icon: SlidersHorizontal },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = navView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setNavView(item.id)}
+                title={item.label}
+                aria-label={item.label}
+                className={`relative flex h-10 w-10 lg:h-11 lg:w-11 cursor-pointer items-center justify-center rounded-2xl transition-all ${
+                  active
+                    ? "bg-white/15 text-white shadow-inner"
+                    : "text-zinc-500 hover:bg-white/5 hover:text-zinc-200"
+                }`}
+              >
+                {active && (
+                  <span className="hidden lg:block absolute -left-3.5 h-5 w-1 rounded-r-full bg-[#F7F3E8]" />
+                )}
+                <Icon className="h-4 w-4 lg:h-5 lg:w-5" />
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Sync & Key Pool Indicators */}
+        <div className="flex items-center gap-2 lg:flex-col lg:gap-3">
           <button
             type="button"
             onClick={() => setIsKeyModalOpen(true)}
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#4c6872] bg-[#37535e] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-all duration-200 hover:border-orange-400/40 hover:text-white"
-            title="Configure multiple Apify free keys pool"
+            title="Apify Key Pool"
+            aria-label="Apify Key Pool"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-2xl text-zinc-400 transition hover:bg-white/10 hover:text-white"
           >
-            <Key className="h-3.5 w-3.5 text-orange-400" />
-            <span>
-              {activeKeyInfo?.total ? `${activeKeyInfo.total} Keys` : "Key Pool"}
-            </span>
-            <Settings2 className="h-3 w-3 text-slate-500" />
+            <Key className="h-4 w-4" />
           </button>
-        </div>
-
-        {/* Automatic Rotation Alert Banner */}
-        {activeKeyInfo?.keyRotated && (
-          <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-6 py-2.5 text-xs text-amber-200">
-            <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400 animate-spin" />
-            <span className="line-clamp-1">{activeKeyInfo.rotationMessage}</span>
-          </div>
-        )}
-
-        {/* View Mode Switcher Tabs */}
-        <div className="flex border-b border-[#486470] bg-[#2a4250] p-1.5 gap-1.5">
           <button
             type="button"
-            onClick={() => setViewMode("scraper")}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-              viewMode === "scraper"
-                ? "bg-orange-400 text-black shadow-sm"
-                : "text-slate-300 hover:bg-[#324d58] hover:text-white"
-            }`}
+            onClick={handleManualSheetSync}
+            title="Google Sheets Live Sync"
+            aria-label="Sync Google Sheets"
+            className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-2xl bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
           >
-            <Search className="h-3.5 w-3.5" />
-            <span>Scraper</span>
-            {leads.length > 0 && (
-              <span className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                viewMode === "scraper" ? "bg-black/20 text-black" : "bg-[#3f5a66] text-orange-300"
-              }`}>
-                {leads.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewMode("crm")}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-              viewMode === "crm"
-                ? "bg-orange-400 text-black shadow-sm"
-                : "text-slate-300 hover:bg-[#324d58] hover:text-white"
-            }`}
-          >
-            <Database className="h-3.5 w-3.5" />
-            <span>CRM Pipeline</span>
-            {crmLeads.length > 0 && (
-              <span className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                viewMode === "crm" ? "bg-black/20 text-black" : "bg-[#3f5a66] text-orange-300"
-              }`}>
-                {crmLeads.length}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* Form Controls */}
-        <form
-          onSubmit={handleRunScraper}
-          data-lenis-prevent
-          className={`flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5 ${viewMode !== "scraper" ? "hidden" : ""}`}
-        >
-          {/* Search Query Input */}
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="searchQuery"
-              className="flex items-center justify-between text-xs font-medium text-slate-300"
-            >
-              <span className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-orange-400" />
-                Google Maps search query
-              </span>
-              <span className="text-[11px] text-slate-500">Free dynamic crawl</span>
-            </label>
-            <div className="relative">
-              <input
-                id="searchQuery"
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="e.g. cafes in hanumangarh"
-                className="w-full rounded-xl border border-[#486470] bg-[#324d58] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] focus:border-orange-400/50 focus:ring-1 focus:ring-orange-400/30"
-                required
-              />
-            </div>
-
-            {/* Quick search suggestion pills */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {QUICK_SEARCH_PROMPTS.slice(0, 3).map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => setSearchQuery(prompt)}
-                  className="rounded-md border border-[#486470] bg-[#324d58] px-2 py-0.5 text-[11px] text-slate-400 transition-colors hover:border-[#5a7880] hover:text-white active:scale-[0.98]"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Grid: Max Results (Manual Number Input + Preset Chips) + Detected Location */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-2">
-              <label className="text-xs font-medium text-slate-300">Max leads count</label>
-
-              {/* Custom number row — labelled separately */}
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-orange-400">
-                  ✏ Custom (type here)
-                </span>
-                <input
-                  id="maxResults"
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={maxResults || ""}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    setMaxResults(Number.isNaN(val) ? 0 : Math.max(1, Math.min(val, 500)));
-                  }}
-                  placeholder="e.g. 50"
-                  className="w-full rounded-xl border-2 border-orange-400/60 bg-[#253d47] px-3 py-2 font-mono text-sm font-semibold text-white placeholder-slate-500 outline-none transition focus:border-orange-400 focus:ring-2 focus:ring-orange-400/20"
-                  title="Type any custom number of leads (1-500)"
-                />
-              </div>
-
-              {/* Quick-select preset chips — labelled separately */}
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                  Quick select
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {PRESET_LIMITS.map((limit) => (
-                    <button
-                      key={limit}
-                      type="button"
-                      onClick={() => setMaxResults(limit)}
-                      className={`flex-1 rounded-lg border py-1.5 text-[11px] font-mono font-medium transition-all ${
-                        maxResults === limit
-                          ? "border-orange-400/40 bg-orange-400/15 text-orange-300"
-                          : "border-[#486470] bg-[#324d58] text-slate-400 hover:border-[#5a7880] hover:text-white"
-                      }`}
-                    >
-                      {limit}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="locationInput" className="text-xs font-medium text-slate-300">
-                  Target location
-                </label>
-                {locationOverride && (
-                  <button
-                    type="button"
-                    onClick={() => setLocationOverride("")}
-                    className="flex items-center gap-1 text-[10px] text-orange-400 hover:underline"
-                  >
-                    <RotateCcw className="h-2.5 w-2.5" />
-                    Auto
-                  </button>
-                )}
-              </div>
-              <input
-                id="locationInput"
-                type="text"
-                value={effectiveLocation}
-                onChange={(e) => setLocationOverride(e.target.value)}
-                placeholder="Hanumangarh"
-                className="w-full rounded-xl border border-[#486470] bg-[#324d58] px-3 py-1.5 text-sm text-white placeholder-slate-500 outline-none transition-all focus:border-orange-400/50"
-              />
-            </div>
-          </div>
-
-          {/* Dynamic Sequential Contact Formula Preview */}
-          <div className="rounded-xl border border-[#486470] bg-[#2e4855] p-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-orange-400">
-                <Compass className="h-3.5 w-3.5" />
-                Dynamic contact name preview
-              </span>
-              <span className="font-mono text-[10px] text-slate-500">Sequential</span>
-            </div>
-            <p className="mt-1 font-mono text-xs text-white">
-              [Title] + &ldquo;{effectiveLocation || "City"}&rdquo; + [1..N]
-            </p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              Generated: &ldquo;Brew House {effectiveLocation || "City"} 1&rdquo;
-            </p>
-          </div>
-
-          {/* Pitch Message Template Editor */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="pitchTemplate"
-                className="flex items-center gap-1.5 text-xs font-medium text-slate-300"
-              >
-                <MessageSquare className="h-3.5 w-3.5 text-orange-400" />
-                WhatsApp pitch template
-              </label>
-              <div className="flex items-center gap-1">
-                {["{cafe_name}", "{location}", "{phone}"].map((variable) => (
-                  <button
-                    key={variable}
-                    type="button"
-                    onClick={() => handleInsertVariable(variable)}
-                    className="rounded bg-[#3f5a66] px-1.5 py-0.5 font-mono text-[10px] text-orange-400 transition hover:bg-[#4d6973] active:scale-[0.98]"
-                  >
-                    +{variable}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <textarea
-              id="pitchTemplate"
-              rows={3}
-              value={pitchTemplate}
-              onChange={(e) => setPitchTemplate(e.target.value)}
-              placeholder="Write your outreach message..."
-              className="w-full resize-none rounded-xl border border-[#486470] bg-[#324d58] p-3 text-sm leading-relaxed text-white placeholder-slate-500 outline-none transition-all focus:border-orange-400/50"
+            <RefreshCw className={`h-4 w-4 ${isSyncingSheet ? "animate-spin text-[#B8D4F8]" : ""}`} />
+            <span
+              className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
+                syncPulse ? "animate-ping bg-emerald-400" : "bg-emerald-400"
+              }`}
             />
-          </div>
-
-          {/* Error Message Alert */}
-          {errorMessage && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-              <div className="flex-1 space-y-1">
-                <p className="font-medium text-rose-300">Scrape failed</p>
-                <p className="leading-relaxed text-rose-200/90">{errorMessage}</p>
-                {errorMessage.includes("quota") || errorMessage.includes("limit") || errorMessage.includes("credit") ? (
-                  <button
-                    type="button"
-                    onClick={() => setIsKeyModalOpen(true)}
-                    className="mt-1 inline-flex items-center gap-1 rounded bg-rose-500/20 px-2 py-0.5 font-medium text-rose-300 hover:bg-rose-500/30"
-                  >
-                    <Key className="h-3 w-3" /> Add another free key to pool
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          )}
-
-          {/* Action Trigger Buttons */}
-          <div className="mt-1 flex flex-col gap-2">
-            <button
-              type="submit"
-              disabled={isScraping}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-orange-400 py-2.5 px-4 text-sm font-semibold text-black transition-all duration-200 hover:bg-orange-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isScraping ? (
-                <>
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-black border-t-transparent" />
-                  Scraping Google Maps via Apify...
-                </>
-              ) : (
-                <>
-                  <Search className="h-4 w-4" />
-                  Run Apify Scraper
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* DUAL PLATFORM EXPORT SECTION: APPLE + ANDROID */}
-          {leads.length > 0 && (
-            <div className="mt-1 rounded-2xl border border-[#4c6872] bg-[#2e4855] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                  <Download className="h-3.5 w-3.5 text-orange-400" />
-                  Export Contacts (.vcf)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowAndroidGuide(true)}
-                  className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-orange-300"
-                >
-                  <Info className="h-3 w-3" /> Android Guide
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {/* Apple / Mac Download */}
-                <button
-                  type="button"
-                  onClick={() => handleTriggerDownload("apple")}
-                  className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition-all ${
-                    downloadSuccessPlatform === "apple"
-                      ? "border-orange-400/50 bg-orange-400/15 text-orange-300"
-                      : "border-[#4d6973] bg-[#37535e] text-slate-200 hover:border-slate-500 hover:bg-[#3f5a66] active:scale-[0.98]"
-                  }`}
-                >
-                  <div className="flex items-center gap-1 text-xs font-semibold">
-                    <span>🍎 Apple / Mac</span>
-                    {downloadSuccessPlatform === "apple" && <Check className="h-3.5 w-3.5 text-orange-400" />}
-                  </div>
-                  <span className="text-[10px] text-slate-400">Mac Contacts &amp; iCloud</span>
-                </button>
-
-                {/* Android / Google Contacts Download */}
-                <button
-                  type="button"
-                  onClick={() => handleTriggerDownload("android")}
-                  className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition-all ${
-                    downloadSuccessPlatform === "android"
-                      ? "border-orange-400/50 bg-orange-400/15 text-orange-300"
-                      : "border-[#4d6973] bg-[#37535e] text-slate-200 hover:border-orange-400/40 hover:bg-[#3f5a66] active:scale-[0.98]"
-                  }`}
-                >
-                  <div className="flex items-center gap-1 text-xs font-semibold">
-                    <Smartphone className="h-3.5 w-3.5 text-orange-400" />
-                    <span>Android / Google</span>
-                    {downloadSuccessPlatform === "android" && <Check className="h-3.5 w-3.5 text-orange-400" />}
-                  </div>
-                  <span className="text-[10px] text-slate-400">Google &amp; Samsung Contacts</span>
-                </button>
-              </div>
-
-              {/* Clear Saved Data Button */}
-              <button
-                type="button"
-                onClick={handleClearLeads}
-                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 py-2 px-3 text-xs font-medium text-rose-300 transition-all hover:border-rose-500/40 hover:bg-rose-500/15 active:scale-[0.98]"
-                title="Clear saved leads and remove from localStorage"
-              >
-                <Trash2 className="h-3.5 w-3.5 text-rose-400" />
-                <span>Clear Leads</span>
-              </button>
-            </div>
-          )}
-
-          {/* Safe Outreach Sync Workflow Banner */}
-          <div className="mt-auto rounded-2xl border border-[#3f5a66] bg-[#2a4250] p-4 text-xs text-slate-400">
-            <div className="flex items-center gap-2 font-medium text-white">
-              <ShieldCheck className="h-4 w-4 text-orange-400" />
-              <span>Safe WhatsApp Outreach Architecture</span>
-            </div>
-            <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed">
-              <li>1. Scrape verified numbers from Google Maps.</li>
-              <li>2. Export `.vcf` to Apple or Android contacts so numbers are saved.</li>
-              <li>3. Send outreach messages to saved contacts with zero anti-spam flags.</li>
-            </ul>
-          </div>
-        </form>
-
-        {/* CRM Sidebar Control Panel */}
-        {viewMode === "crm" && (
-          <div data-lenis-prevent className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
-            {/* Sync Alert Banner */}
-            {sheetSyncStatus && (
-              <div className="flex items-center gap-2 rounded-xl border border-orange-400/40 bg-orange-400/15 p-2.5 text-xs text-orange-300">
-                <RefreshCw className="h-3.5 w-3.5 shrink-0 text-orange-400 animate-spin" />
-                <span>{sheetSyncStatus}</span>
-              </div>
-            )}
-
-            {/* CRM Pipeline Stats Card */}
-            <div className="rounded-2xl border border-[#486470] bg-[#2e4855] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">CRM Overview</span>
-                <span className="rounded bg-orange-400/20 px-2 py-0.5 font-mono text-[10px] text-orange-300">
-                  Google Sheet
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-xl border border-[#486470] bg-[#1e3540] p-2.5">
-                  <p className="text-[10px] text-slate-400">Total Leads</p>
-                  <p className="font-mono text-base font-bold text-white">{crmLeads.length}</p>
-                </div>
-                <div className="rounded-xl border border-[#486470] bg-[#1e3540] p-2.5">
-                  <p className="text-[10px] text-slate-400">Cities</p>
-                  <p className="font-mono text-base font-bold text-orange-400">{crmCities.length}</p>
-                </div>
-                <div className="rounded-xl border border-[#486470] bg-[#1e3540] p-2.5">
-                  <p className="text-[10px] text-slate-400">Ready to Send</p>
-                  <p className="font-mono text-base font-bold text-slate-200">{crmCounts.ready}</p>
-                </div>
-                <div className="rounded-xl border border-[#486470] bg-[#1e3540] p-2.5">
-                  <p className="text-[10px] text-slate-400">Delivered</p>
-                  <p className="font-mono text-base font-bold text-orange-400">{crmCounts.completed}</p>
-                </div>
-              </div>
-            </div>
-
-            {/* City Quick Filter */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-slate-300">City Filter</label>
-              <select
-                value={crmCityFilter}
-                onChange={(e) => setCrmCityFilter(e.target.value)}
-                className="w-full rounded-xl border border-[#486470] bg-[#324d58] px-3 py-2 text-xs text-white outline-none focus:border-orange-400/50"
-              >
-                <option value="all">All Cities ({crmLeads.length})</option>
-                {crmCities.map((c) => (
-                  <option key={c} value={c}>
-                    {c} ({crmLeads.filter((l) => l.city === c).length})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Google Sheets Sync Actions */}
-            <div className="flex flex-col gap-2 pt-2">
-              <button
-                type="button"
-                onClick={handleManualSheetSync}
-                disabled={isSyncingSheet}
-                className="flex items-center justify-center gap-2 rounded-xl bg-orange-400 py-2.5 px-4 text-xs font-semibold text-black transition hover:bg-orange-300 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncingSheet ? "animate-spin" : ""}`} />
-                <span>{isSyncingSheet ? "Syncing with Sheet..." : "Sync with Google Sheet"}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => exportCSV(filteredCRMLeads, `crm-leads-${crmCityFilter}-${Date.now()}.csv`)}
-                disabled={filteredCRMLeads.length === 0}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#486470] bg-[#324d58] py-2 text-xs font-medium text-slate-200 transition hover:border-orange-400/50 hover:text-white disabled:opacity-50 cursor-pointer"
-              >
-                <FileDown className="h-3.5 w-3.5 text-orange-400" />
-                <span>Export Current View CSV ({filteredCRMLeads.length})</span>
-              </button>
-            </div>
-
-            {/* Workflow Guide */}
-            <div className="mt-auto rounded-2xl border border-[#3f5a66] bg-[#2a4250] p-4 text-xs text-slate-400">
-              <div className="flex items-center gap-2 font-medium text-white">
-                <Database className="h-4 w-4 text-orange-400" />
-                <span>Multi-City CRM Stack</span>
-              </div>
-              <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed">
-                <li>• Scrapes from different cities append without overwriting.</li>
-                <li>• Ticking any stage updates the UI and syncs with Google Sheets.</li>
-                <li>• Daily routine: open &ldquo;Ready to Send&rdquo; and click WA.</li>
-              </ul>
-
-              {crmLeads.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearCRM}
-                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 py-1.5 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
-                >
-                  <Trash2 className="h-3 w-3 text-rose-400" />
-                  <span>Clear CRM Local Cache</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+          </button>
+        </div>
       </aside>
 
-      {/* Right Lead Management Workspace */}
-      <main className="flex min-w-0 flex-1 flex-col bg-[#1e3540] lg:h-full lg:overflow-hidden">
-        {viewMode === "crm" ? (
-          <div className="flex h-full flex-col">
-            {/* CRM Header with City Filter, Search, Sort & Status Tabs */}
-            <header className="border-b border-[#486470] bg-[#253d47] px-4 py-3 space-y-3 sm:px-6 sm:py-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold tracking-tight text-white">
-                    Multi-City CRM Pipeline
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Live check-matrix tracking synced with your Google Sheet ({filteredCRMLeads.length} of {crmLeads.length} leads)
-                  </p>
-                </div>
+      {/* MAIN BRIGHT WHITE ROUNDED CANVAS */}
+      <main className="flex min-w-0 flex-1 flex-col gap-5 rounded-[22px] bg-white p-4 text-[#18191C] shadow-2xl sm:gap-6 sm:rounded-[28px] sm:p-7 lg:p-8">
+        {/* TOP HEADER BAR */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold tracking-tight text-[#18191C] sm:text-[26px]">
+              {navView === "overview"
+                ? "Overview"
+                : navView === "pipeline"
+                ? "Pipeline List"
+                : "Exports & Settings"}
+            </h1>
+            <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
+              {searchQuery
+                ? `${effectiveLocation ? `${effectiveLocation} · ` : ""}${searchQuery} · `
+                : "Local Lead Generation & Outreach · "}
+              {leads.length} active scraped · {crmLeads.length} in Sheet
+            </p>
+          </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Search */}
-                  <div className="relative w-44 sm:w-56">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                    <input
-                      type="text"
-                      value={crmSearch}
-                      onChange={(e) => setCrmSearch(e.target.value)}
-                      placeholder="Search business, city, notes…"
-                      className="w-full rounded-xl border border-[#486470] bg-[#324d58] py-1.5 pr-3 pl-8 text-xs text-white placeholder-slate-500 outline-none focus:border-orange-400/50"
-                    />
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Expandable Search (⌘K) */}
+            {showSearchInput ? (
+              <div className="relative flex w-full items-center sm:w-auto">
+                <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={navView === "pipeline" ? crmSearch : tableFilter}
+                  onChange={(e) =>
+                    navView === "pipeline"
+                      ? setCrmSearch(e.target.value)
+                      : setTableFilter(e.target.value)
+                  }
+                  onBlur={() => {
+                    if (!(navView === "pipeline" ? crmSearch : tableFilter)) {
+                      setShowSearchInput(false);
+                    }
+                  }}
+                  placeholder="Search leads (⌘K)..."
+                  className="w-full rounded-full bg-[#F4F5F7] py-2 pr-3 pl-8 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none ring-1 ring-[#18191C]/15 sm:w-56"
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSearchInput(true);
+                  setTimeout(() => searchInputRef.current?.focus(), 40);
+                }}
+                title="Search leads (⌘K)"
+                className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#F4F5F7] px-3.5 text-xs font-semibold text-[#18191C] transition hover:bg-[#E8EAEE]"
+              >
+                <Search className="h-4 w-4" />
+                <span className="hidden sm:inline font-mono text-[10px] text-slate-500">⌘K</span>
+              </button>
+            )}
+
+            {/* Google Sheets Live Sync Badge */}
+            <button
+              type="button"
+              onClick={handleManualSheetSync}
+              disabled={isSyncingSheet}
+              className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-full px-3.5 text-xs font-semibold transition ${
+                syncPulse
+                  ? "bg-[#E9F7EF] text-emerald-900 ring-2 ring-emerald-400/50"
+                  : "bg-[#F4F5F7] text-[#18191C] hover:bg-[#E8EAEE]"
+              }`}
+              title="Click to sync with Google Sheet"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isSyncingSheet || syncPulse ? "animate-pulse bg-emerald-500" : "bg-emerald-500"
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {sheetSyncStatus || (isSyncingSheet ? "Syncing..." : "Sheet Live")}
+              </span>
+            </button>
+
+            {/* Quick Scrape Trigger */}
+            <button
+              type="button"
+              onClick={() => setIsScrapeModalOpen(true)}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#18191C] px-4 text-xs font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.98]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Quick Scrape</span>
+            </button>
+
+            {/* Key Pool Avatar Pill */}
+            <button
+              type="button"
+              onClick={() => setIsKeyModalOpen(true)}
+              className="hidden md:inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#F4F5F7] pr-3.5 pl-1.5 text-xs font-semibold text-[#18191C] transition hover:bg-[#E8EAEE]"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#18191C] text-[#F7F3E8]">
+                <Key className="h-3.5 w-3.5" />
+              </span>
+              <span className="tabular-nums">{activeKeyInfo?.total ?? 1} Keys</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Automatic Key Rotation Notice */}
+        {activeKeyInfo?.keyRotated && (
+          <div className="flex items-center gap-2 rounded-2xl bg-[#FAF4E6] px-4 py-2.5 text-xs font-medium text-[#78350F]">
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            <span>{activeKeyInfo.rotationMessage}</span>
+          </div>
+        )}
+
+        {/* VIEW 1: OVERVIEW (BENTO CARDS + BORDERLESS LEADS + OBSIDIAN BATCH CARD) */}
+        {navView === "overview" && (
+          <div ref={bentoGridRef} className="space-y-6">
+            {/* TOP BENTO ROW */}
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+              {/* Left Wide Ice-Blue Card */}
+              <div className="xl:col-span-5 flex flex-col">
+                <h2 className="mb-2.5 text-sm font-bold tracking-tight text-[#18191C]">
+                  Outreach Activity
+                </h2>
+                <div className="bento-card relative flex flex-1 flex-col justify-between rounded-3xl border border-[#DCE8FA] bg-[#EFF6FF] p-5 sm:p-6 transition-shadow hover:shadow-md">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-3xl font-extrabold tracking-tight tabular-nums text-[#18191C]">
+                        {bentoMetrics.timeframeSent} / {bentoMetrics.timeframeDenom}
+                        <span className="ml-2 text-base font-semibold text-slate-500">Sent</span>
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-slate-500">
+                        WhatsApp outreach progress ({timeframe.toLowerCase()})
+                      </p>
+                    </div>
                   </div>
 
-                  {/* City dropdown */}
-                  <select
-                    value={crmCityFilter}
-                    onChange={(e) => setCrmCityFilter(e.target.value)}
-                    className="rounded-xl border border-[#486470] bg-[#324d58] px-2.5 py-1.5 text-xs text-white outline-none focus:border-orange-400/50 cursor-pointer"
-                  >
-                    <option value="all">All Cities ({crmLeads.length})</option>
-                    {crmCities.map((c) => (
-                      <option key={c} value={c}>
-                        {c} ({crmLeads.filter((l) => l.city === c).length})
-                      </option>
-                    ))}
-                  </select>
+                  {/* Smooth Bezier Sparkline Curve + Floating Tooltip Badge */}
+                  <div className="relative my-4 h-24 w-full">
+                    <svg
+                      viewBox="0 0 280 96"
+                      className="h-full w-full overflow-visible"
+                      preserveAspectRatio="none"
+                    >
+                      <defs>
+                        <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.24" />
+                          <stop offset="100%" stopColor="#60A5FA" stopOpacity="0.01" />
+                        </linearGradient>
+                      </defs>
+                      <line
+                        x1="0"
+                        y1="72"
+                        x2="280"
+                        y2="72"
+                        stroke="#DBEAFE"
+                        strokeDasharray="4 4"
+                        strokeWidth="1"
+                      />
+                      <path
+                        d={`M 0,74 C 45,70 72,56 112,60 C 150,64 180,44 218,${curveEndY} C 242,${Math.max(18, curveEndY - 6)} 262,${curveEndY + 2} 280,${curveEndY + 4} L 280,96 L 0,96 Z`}
+                        fill="url(#sparkFill)"
+                      />
+                      <path
+                        d={`M 0,74 C 45,70 72,56 112,60 C 150,64 180,44 218,${curveEndY} C 242,${Math.max(18, curveEndY - 6)} 262,${curveEndY + 2} 280,${curveEndY + 4}`}
+                        fill="none"
+                        stroke="#60A5FA"
+                        strokeWidth="2.5"
+                        vectorEffect="non-scaling-stroke"
+                        strokeLinecap="round"
+                      />
+                    </svg>
 
-                  {/* Sort */}
-                  <button
-                    type="button"
-                    onClick={() => setCrmSortMode((prev) => (prev === "recent" ? "progress" : "recent"))}
-                    className="rounded-xl border border-[#486470] bg-[#324d58] px-2.5 py-1.5 text-xs text-slate-300 hover:text-white cursor-pointer"
-                    title="Toggle Sort"
-                  >
-                    Sort: {crmSortMode === "recent" ? "Recent" : "Progress"}
-                  </button>
+                    {/* Focal Dot + Floating Obsidian Tooltip Pill */}
+                    <div
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                      style={{ left: "78%", top: `${(curveEndY / 96) * 100}%` }}
+                    >
+                      <span className="mb-2 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#18191C] px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-white shadow-md">
+                        <TrendingUp className="h-3 w-3 text-[#B8D4F8]" />
+                        {bentoMetrics.timeframeRate}% Sent
+                      </span>
+                      <span className="h-3 w-3 rounded-full border-2 border-white bg-[#3B82F6] shadow-sm" />
+                    </div>
+                  </div>
 
-                  {/* Export CSV */}
-                  <button
-                    type="button"
-                    onClick={() => exportCSV(filteredCRMLeads, `leadflow-${crmCityFilter}-${Date.now()}.csv`)}
-                    disabled={filteredCRMLeads.length === 0}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-orange-400 px-3 py-1.5 text-xs font-semibold text-black hover:bg-orange-300 disabled:opacity-50"
-                  >
-                    <FileDown className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Export CSV</span>
-                  </button>
+                  {/* Timeframe Filter Pills */}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1">
+                      {(["TODAY", "7D", "ALL"] as const).map((tf) => (
+                        <button
+                          key={tf}
+                          type="button"
+                          onClick={() => setTimeframe(tf)}
+                          className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold tracking-wide transition ${
+                            timeframe === tf
+                              ? "bg-[#18191C] text-white shadow-xs"
+                              : "text-slate-500 hover:bg-white/75 hover:text-[#18191C]"
+                          }`}
+                        >
+                          {tf}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-400">
+                      {bentoMetrics.total} total
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Status Routine Tabs Bar */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-                {(
-                  [
-                    { key: "all", label: "All Leads", count: crmCounts.all },
-                    { key: "ready", label: "Ready to Send", count: crmCounts.ready },
-                    { key: "follow_up", label: "Needs Follow-Up", count: crmCounts.follow_up },
-                    { key: "active_replies", label: "Active Replies", count: crmCounts.active_replies },
-                    { key: "in_production", label: "In Production", count: crmCounts.in_production },
-                    { key: "completed", label: "Completed", count: crmCounts.completed },
-                  ] as { key: CRMStatusFilter; label: string; count: number }[]
-                ).map((tab) => (
+              {/* Right 3 Pastel Stat Cards */}
+              <div className="xl:col-span-7 flex flex-col">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <h2 className="text-sm font-bold tracking-tight text-[#18191C]">
+                    Your Pipeline
+                  </h2>
                   <button
-                    key={tab.key}
                     type="button"
-                    onClick={() => setCrmStatusFilter(tab.key)}
-                    className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                      crmStatusFilter === tab.key
-                        ? "bg-orange-400/15 text-orange-300 border border-orange-400/40"
-                        : "text-slate-400 hover:bg-[#324d58] hover:text-white"
+                    onClick={() => setNavView("pipeline")}
+                    className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#18191C]"
+                  >
+                    Full matrix →
+                  </button>
+                </div>
+
+                <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+                  {/* Soft Lavender Card */}
+                  <button
+                    type="button"
+                    onClick={() => setOverviewFilter(overviewFilter === "msg_sent" ? "all" : "msg_sent")}
+                    className={`bento-card group flex cursor-pointer flex-col justify-between rounded-3xl border bg-[#F1EEFC] p-4 sm:p-5 text-left transition-all hover:scale-[1.015] hover:shadow-md ${
+                      overviewFilter === "msg_sent" ? "border-[#3B2E7E]/40 ring-2 ring-[#3B2E7E]/15" : "border-[#E3DDFB]"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-2xl font-extrabold tabular-nums text-[#18191C]">
+                          {bentoMetrics.msgSent}
+                        </span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#3B2E7E]/40" />
+                      </div>
+                      <p className="mt-1 text-xs font-bold text-[#18191C]/80">Messages Sent</p>
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 tabular-nums">
+                        of {bentoMetrics.total} leads
+                      </p>
+                    </div>
+                    <div className="mt-4 sm:mt-5 flex items-center justify-between">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#18191C] text-white transition-transform group-hover:scale-105">
+                        <Send className="h-4 w-4" />
+                      </span>
+                      <span className="rounded-full bg-white/85 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#3B2E7E]">
+                        +{bentoMetrics.msgRate}%
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Soft Mint Card */}
+                  <button
+                    type="button"
+                    onClick={() => setOverviewFilter(overviewFilter === "replied" ? "all" : "replied")}
+                    className={`bento-card group flex cursor-pointer flex-col justify-between rounded-3xl border bg-[#E9F7EF] p-4 sm:p-5 text-left transition-all hover:scale-[1.015] hover:shadow-md ${
+                      overviewFilter === "replied" ? "border-[#14532D]/40 ring-2 ring-[#14532D]/15" : "border-[#D3EFE0]"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-2xl font-extrabold tabular-nums text-[#18191C]">
+                          {bentoMetrics.replied}
+                        </span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#14532D]/40" />
+                      </div>
+                      <p className="mt-1 text-xs font-bold text-[#18191C]/80">Replied / Active</p>
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 tabular-nums">
+                        {bentoMetrics.msgSent} contacted
+                      </p>
+                    </div>
+                    <div className="mt-4 sm:mt-5 flex items-center justify-between">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#18191C] text-white transition-transform group-hover:scale-105">
+                        <MessageSquare className="h-4 w-4" />
+                      </span>
+                      <span className="rounded-full bg-white/85 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#14532D]">
+                        +{bentoMetrics.replyRate}%
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Soft Warm Cream Card */}
+                  <button
+                    type="button"
+                    onClick={() => setOverviewFilter(overviewFilter === "delivered" ? "all" : "delivered")}
+                    className={`bento-card group col-span-2 sm:col-span-1 flex cursor-pointer flex-col justify-between rounded-3xl border bg-[#FAF4E6] p-4 sm:p-5 text-left transition-all hover:scale-[1.015] hover:shadow-md ${
+                      overviewFilter === "delivered" ? "border-[#78350F]/40 ring-2 ring-[#78350F]/15" : "border-[#F2E6CA]"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-2xl font-extrabold tabular-nums text-[#18191C]">
+                          {bentoMetrics.demoOrDelivered}
+                        </span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#78350F]/40" />
+                      </div>
+                      <p className="mt-1 text-xs font-bold text-[#18191C]/80">Demos &amp; Delivered</p>
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                        Active deals
+                      </p>
+                    </div>
+                    <div className="mt-5 flex items-center justify-between">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#18191C] text-white transition-transform group-hover:scale-105">
+                        <CheckCircle2 className="h-4 w-4" />
+                      </span>
+                      <span className="rounded-full bg-white/85 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#78350F]">
+                        +{bentoMetrics.convRate}%
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* BOTTOM SPLIT SECTION: CLEAN LEAD ROWS + DARK OBSIDIAN BATCH CARD */}
+            <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+              {/* Left / Main Section: Borderless Lead Rows */}
+              <section className="xl:col-span-8 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-base font-bold tracking-tight text-[#18191C]">
+                      Scraped Leads
+                    </h2>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
+                      {filteredLeads.length} shown
+                    </span>
+                  </div>
+
+                  {/* Clean Pill Filter Strip */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: "all" as const, label: "All" },
+                      { id: "pending" as const, label: "Pending" },
+                      { id: "msg_sent" as const, label: "Msg Sent" },
+                      { id: "replied" as const, label: "Replied" },
+                      { id: "starred" as const, label: "Starred" },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setOverviewFilter(tab.id)}
+                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          overviewFilter === tab.id
+                            ? "bg-[#18191C] text-white"
+                            : "bg-[#F4F5F7] text-slate-600 hover:bg-[#E8EAEE] hover:text-[#18191C]"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Leads Content */}
+                {isScraping ? (
+                  <div className="space-y-2.5 pt-1">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <div key={i} className="flex items-center justify-between rounded-2xl bg-[#F8F9FB] p-4 animate-pulse">
+                        <div className="flex items-center gap-3">
+                          <div className="h-10 w-10 rounded-full bg-slate-200" />
+                          <div className="space-y-1.5">
+                            <div className="h-3.5 w-40 rounded bg-slate-200" />
+                            <div className="h-3 w-28 rounded bg-slate-200" />
+                          </div>
+                        </div>
+                        <div className="h-8 w-24 rounded-full bg-slate-200" />
+                      </div>
+                    ))}
+                  </div>
+                ) : leads.length === 0 ? (
+                  <div className="rounded-3xl border border-[#EEF0F4] bg-[#F8F9FB] p-6 sm:p-7">
+                    <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center gap-3.5">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#18191C] text-[#F7F3E8]">
+                          <Compass className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold tracking-tight text-[#18191C]">
+                            Ready to scrape local businesses
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Enter any business niche &amp; city below to start collecting verified WhatsApp numbers.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inline Quick Scrape Strip */}
+                    <form onSubmit={handleRunScraper} className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                      <div className="relative flex-1">
+                        <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search any business niche & city..."
+                          className="w-full rounded-full border border-[#E5E7EB] bg-white py-2.5 pr-4 pl-10 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={isScraping || !searchQuery.trim()}
+                        className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#18191C] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#2A2C32] disabled:opacity-45"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-[#B8D4F8]" />
+                        Scrape Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsScrapeModalOpen(true)}
+                        className="cursor-pointer rounded-full bg-white px-4 py-2.5 text-xs font-bold text-[#18191C] ring-1 ring-[#E5E7EB] transition hover:bg-[#F4F5F7]"
+                      >
+                        Options
+                      </button>
+                    </form>
+
+                    {/* 3-Step Workflow Strip + Recent Searches */}
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#EAECEF] pt-4">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
+                        <span className="rounded-full bg-white px-2.5 py-1 text-[#18191C]">1. Scrape Maps</span>
+                        <span>→</span>
+                        <span className="rounded-full bg-white px-2.5 py-1 text-[#18191C]">2. Export .vcf</span>
+                        <span>→</span>
+                        <span className="rounded-full bg-white px-2.5 py-1 text-[#18191C]">3. Pitch &amp; Sync Sheet</span>
+                      </div>
+                      {recentSearches.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {recentSearches.slice(0, 3).map((prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              onClick={() => {
+                                setSearchQuery(prompt);
+                                setIsScrapeModalOpen(true);
+                              }}
+                              className="cursor-pointer rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[#18191C] shadow-xs transition hover:bg-[#18191C] hover:text-white"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : filteredLeads.length === 0 ? (
+                  <div className="rounded-3xl bg-[#F8F9FB] p-10 text-center">
+                    <p className="text-sm font-semibold text-[#18191C]">No leads match this filter</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTableFilter("");
+                        setOverviewFilter("all");
+                      }}
+                      className="mt-3 rounded-full bg-[#18191C] px-4 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Reset filters
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="hidden sm:flex items-center justify-between px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span>Business</span>
+                      <span>Phone · Pipeline Stage · Action</span>
+                    </div>
+                    <div className="divide-y divide-[#F1F3F5]">
+                    {filteredLeads.map(({ lead, index }) => {
+                      const crm = getCrmForLead(lead);
+                      const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
+                      const isStarred = starredIds.has(lead.id);
+                      const serialName = buildSequentialContactName(
+                        lead.title,
+                        effectiveLocation,
+                        index + 1
+                      );
+                      const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
+
+                      return (
+                        <div
+                          key={lead.id}
+                          onClick={() => setSelectedLead(lead)}
+                          className="lead-row group flex cursor-pointer flex-col gap-3 rounded-2xl px-3 py-3.5 transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          {/* Left: Dark Monogram + Business + Serial */}
+                          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#18191C] font-mono text-xs font-bold text-[#F7F3E8]">
+                              {monogram}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <p className="truncate text-sm font-bold text-[#18191C]">
+                                  {lead.title}
+                                </p>
+                                {typeof lead.rating === "number" && (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-600">
+                                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                    {lead.rating.toFixed(1)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-[11px] font-medium text-slate-400">
+                                {serialName}
+                                {lead.category ? ` · ${lead.category}` : ""}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Phone + Quick Status Pills + WA + Star */}
+                          <div
+                            className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {/* Interactive Status Selector Pills */}
+                            <div className="flex flex-wrap items-center gap-1">
+                              {!isSent && (
+                                <span className="rounded-full bg-[#F4F5F7] px-2.5 py-1 text-[10px] font-semibold text-slate-500">
+                                  Pending
+                                </span>
+                              )}
+                              {ROW_STAGE_PILLS.map((pill) => {
+                                const active =
+                                  pill.key === "msg_sent" ? isSent : Boolean(crm?.[pill.key]);
+                                return (
+                                  <button
+                                    key={pill.key}
+                                    type="button"
+                                    onClick={() => handleToggleStage(lead, pill.key)}
+                                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold transition-all active:scale-95 ${
+                                      active
+                                        ? pill.activeCls
+                                        : "bg-[#F4F5F7]/60 text-slate-500 sm:bg-transparent sm:text-slate-400 hover:bg-[#F4F5F7] hover:text-[#18191C]"
+                                    }`}
+                                    title={`Toggle ${pill.label} & sync to Sheet`}
+                                  >
+                                    {pill.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Phone + Quick WhatsApp + Star */}
+                            <div className="flex items-center justify-between gap-2 sm:justify-end">
+                              <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#18191C]">
+                                <span>{lead.phone}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPhone(lead)}
+                                  className="rounded-full p-1 text-slate-400 hover:bg-[#E8EAEE] hover:text-[#18191C]"
+                                  title="Copy phone"
+                                >
+                                  {copiedId === lead.id ? (
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" />
+                                  )}
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendWhatsApp(lead, "desktop")}
+                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                    isSent
+                                      ? "bg-[#E9F7EF] text-[#14532D]"
+                                      : "bg-[#18191C] text-white hover:bg-[#2A2C32]"
+                                  }`}
+                                  title="Open WhatsApp & sync to Google Sheet"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  {isSent ? "Sent" : "WA"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => toggleStar(lead.id)}
+                                  className="cursor-pointer rounded-full p-1.5 text-slate-300 transition hover:bg-[#F4F5F7] hover:text-amber-400"
+                                  title={isStarred ? "Unstar lead" : "Star lead"}
+                                >
+                                  <Star
+                                    className={`h-4 w-4 ${
+                                      isStarred ? "fill-amber-400 text-amber-400" : ""
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Right Feature Card: High-Contrast Dark Obsidian Quick Outreach & Batch Card */}
+              <aside className="xl:col-span-4 lg:sticky lg:top-6">
+                <div className="bento-card relative overflow-hidden rounded-3xl bg-[#1E2025] p-6 text-white shadow-xl">
+                  {/* Ambient sheen + geometric wireframe accents */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#B8D4F8]/10 blur-2xl"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-10 -bottom-10 h-44 w-44 rotate-12 rounded-3xl border border-white/10"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-4 -bottom-4 h-32 w-32 rotate-12 rounded-2xl border border-white/10"
+                  />
+
+                  <div className="relative z-10 space-y-5">
+                    <div>
+                      <h3 className="text-xl font-extrabold leading-snug tracking-tight text-white">
+                        Outreach{" "}
+                        <span className="inline-block -rotate-2 rounded-full bg-[#C7BDF4] px-3 py-0.5 text-sm font-bold text-[#18191C]">
+                          Batch of 5
+                        </span>{" "}
+                        ready to pitch!
+                      </h3>
+                      <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">
+                        {leads.length > 0
+                          ? nextBatchLeads.length > 0
+                            ? `${nextBatchLeads.length} unsent leads queued next. Every send syncs automatically to Google Sheets.`
+                            : "Current scrape batch complete! Run a fresh query to load more leads."
+                          : "Scrape Google Maps businesses, export clean .vcf contacts, and message safely."}
+                      </p>
+                    </div>
+
+                    {/* Batch Preview Chips (Next up to 3 names) */}
+                    {nextBatchLeads.length > 0 && (
+                      <div className="space-y-1.5 rounded-2xl bg-white/5 p-3">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                          Next in Batch ({nextBatchLeads.length})
+                        </span>
+                        <div className="space-y-1">
+                          {nextBatchLeads.slice(0, 3).map((b) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => setSelectedLead(b)}
+                              className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1 text-left text-xs text-zinc-200 transition hover:bg-white/10"
+                            >
+                              <span className="truncate font-medium">{b.title}</span>
+                              <span className="ml-2 shrink-0 font-mono text-[10px] text-[#B8D4F8]">
+                                Pitch →
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Primary Ice-Blue Pill CTA + Secondary Scrape Pill */}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {nextBatchLeads.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLead(nextBatchLeads[0])}
+                          className="cursor-pointer rounded-full bg-[#B8D4F8] px-5 py-2.5 text-xs font-bold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
+                        >
+                          Send Next Pitch
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setIsScrapeModalOpen(true)}
+                          className="cursor-pointer rounded-full bg-[#B8D4F8] px-5 py-2.5 text-xs font-bold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
+                        >
+                          Scrape New Leads
+                        </button>
+                      )}
+
+                      {nextBatchLeads.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setIsScrapeModalOpen(true)}
+                          className="cursor-pointer rounded-full bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
+                        >
+                          New Scrape
+                        </button>
+                      )}
+                    </div>
+
+                    {/* .vcf Contact Download Section */}
+                    {leads.length > 0 && (
+                      <div className="border-t border-white/10 pt-4 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                          <span className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                            <Download className="h-3.5 w-3.5 text-[#B8D4F8]" />
+                            Download .vcf Contacts
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowAndroidGuide(true)}
+                            className="underline decoration-zinc-600 hover:text-white"
+                          >
+                            Android guide
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerDownload("apple")}
+                            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/10 py-2 text-[11px] font-semibold text-white transition hover:bg-white/15"
+                          >
+                            <span>Apple / Mac</span>
+                            {downloadSuccessPlatform === "apple" && (
+                              <Check className="h-3 w-3 text-emerald-400" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerDownload("android")}
+                            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/10 py-2 text-[11px] font-semibold text-white transition hover:bg-white/15"
+                          >
+                            <Smartphone className="h-3 w-3 text-[#B8D4F8]" />
+                            <span>Android</span>
+                            {downloadSuccessPlatform === "android" && (
+                              <Check className="h-3 w-3 text-emerald-400" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 2: FULL PIPELINE LIST */}
+        {navView === "pipeline" && (
+          <div className="space-y-5">
+            {/* Pipeline Filters Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-[#F8F9FB] p-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "all" as const, label: "All", count: crmCounts.all },
+                  { id: "ready" as const, label: "Ready", count: crmCounts.ready },
+                  { id: "follow_up" as const, label: "Follow-up 3d+", count: crmCounts.follow_up },
+                  { id: "active_replies" as const, label: "Replied", count: crmCounts.active_replies },
+                  { id: "in_production" as const, label: "In Progress", count: crmCounts.in_production },
+                  { id: "completed" as const, label: "Delivered", count: crmCounts.completed },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCrmStatusFilter(tab.id)}
+                    className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      crmStatusFilter === tab.id
+                        ? "bg-[#18191C] text-white"
+                        : "bg-white text-slate-600 hover:text-[#18191C]"
                     }`}
                   >
                     {tab.label} ({tab.count})
                   </button>
                 ))}
               </div>
-            </header>
 
-            {/* Check-Matrix Table Area */}
-            <div data-lenis-prevent className="flex-1 overflow-auto p-4 sm:p-6">
-              <CRMTable
-                leads={filteredCRMLeads}
-                pitchTemplate={pitchTemplate}
-                onUpdateLead={handleUpdateCRMLead}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={crmCityFilter}
+                  onChange={(e) => setCrmCityFilter(e.target.value)}
+                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#18191C] outline-none"
+                >
+                  <option value="all">All Cities ({crmLeads.length})</option>
+                  {crmCities.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={crmSortMode}
+                  onChange={(e) => setCrmSortMode(e.target.value as "recent" | "progress")}
+                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#18191C] outline-none"
+                >
+                  <option value="recent">Sort: Recent</option>
+                  <option value="progress">Sort: Progress</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => exportCSV(filteredCRMLeads, `leadflow-${crmCityFilter}.csv`)}
+                  disabled={filteredCRMLeads.length === 0}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#18191C] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  <FileDown className="h-3.5 w-3.5" /> Export CSV
+                </button>
+              </div>
             </div>
+
+            <CRMTable
+              leads={filteredCRMLeads}
+              pitchTemplate={pitchTemplate}
+              onUpdateLead={(id, patch) => handleUpdateCRMLead(id, patch)}
+              onSynced={triggerSyncPulse}
+            />
           </div>
-        ) : (
-          <div className="flex h-full flex-col">
-        {/* Top Header Metrics Bar */}
-        <header className="border-b border-[#486470] bg-[#253d47] px-4 py-3 space-y-3 sm:px-6 sm:py-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold tracking-tight text-white">
-                Outreach Dashboard
-              </h2>
-              <p className="text-xs text-slate-400">
-                Manage, filter, and message scraped business leads
+        )}
+
+        {/* VIEW 3: EXPORTS & SETTINGS */}
+        {navView === "settings" && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* Pitch Template Card */}
+            <div className="rounded-3xl bg-[#F3F7FC] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#18191C]">Default WhatsApp Pitch</h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {["{business_name}", "{location}", "{phone}"].map((token) => (
+                    <button
+                      key={token}
+                      type="button"
+                      onClick={() =>
+                        setPitchTemplate((p) => (p.includes(token) ? p : `${p.trim()} ${token}`))
+                      }
+                      className="rounded-full bg-white px-2.5 py-1 font-mono text-[10px] font-semibold text-[#18191C]"
+                    >
+                      +{token}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <textarea
+                rows={5}
+                value={pitchTemplate}
+                onChange={(e) => setPitchTemplate(e.target.value)}
+                className="w-full resize-none rounded-2xl border border-[#DCE6F5] bg-white p-4 text-sm leading-relaxed text-[#18191C] outline-none focus:border-[#18191C]"
+              />
+              <p className="text-xs text-slate-500">
+                Saved automatically in your browser and used across Quick Send and Pitch Drawer.
               </p>
             </div>
 
-            {/* Quick Filter Inputs */}
-            {leads.length > 0 && (
-              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                {/* Search box — full width on mobile */}
-                <div className="relative w-full sm:w-48 md:w-56">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                  <input
-                    type="text"
-                    value={tableFilter}
-                    onChange={(e) => setTableFilter(e.target.value)}
-                    placeholder="Search leads, phone, title..."
-                    className="w-full rounded-xl border border-[#486470] bg-[#324d58] py-1.5 pr-3 pl-8 text-xs text-white placeholder-slate-500 outline-none transition focus:border-orange-400/50"
-                  />
-                </div>
-
-                {/* Filter tabs + Clear — same row */}
-                <div className="flex items-center gap-2">
-                  <div className="flex flex-1 items-center rounded-xl border border-[#486470] bg-[#324d58] p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter("all")}
-                      className={`flex-1 rounded-lg px-2 py-1 text-xs transition ${
-                        statusFilter === "all"
-                          ? "bg-[#486470] font-medium text-white"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      All ({leads.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter("pending")}
-                      className={`flex-1 rounded-lg px-2 py-1 text-xs transition ${
-                        statusFilter === "pending"
-                          ? "bg-[#486470] font-medium text-white"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      Pending ({leads.length - contactedCount})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter("contacted")}
-                      className={`flex-1 rounded-lg px-2 py-1 text-xs transition ${
-                        statusFilter === "contacted"
-                          ? "bg-[#486470] font-medium text-white"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      Done ({contactedCount})
-                    </button>
+            {/* Contacts Export & Data Management */}
+            <div className="space-y-5">
+              <div className="rounded-3xl bg-[#FAF4E6] p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[#18191C]">Export Contacts (.vcf)</h2>
+                    <p className="text-xs text-slate-600">
+                      Save {leads.length} leads into Apple or Android Contacts before messaging
+                    </p>
                   </div>
-
                   <button
                     type="button"
-                    onClick={handleClearLeads}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-2 text-xs font-medium text-rose-300 transition-all hover:border-rose-500/40 hover:bg-rose-500/20 active:scale-[0.98] sm:px-3 sm:py-1.5"
-                    title="Clear leads queue and remove from localStorage"
+                    onClick={() => setShowAndroidGuide(true)}
+                    className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#18191C]"
                   >
-                    <Trash2 className="h-3.5 w-3.5 text-rose-400" />
-                    <span className="hidden sm:inline">Clear</span>
+                    Import Guide
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerDownload("apple")}
+                    disabled={leads.length === 0}
+                    className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#18191C] py-3 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    <Download className="h-4 w-4" />
+                    Apple / Mac (.vcf)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerDownload("android")}
+                    disabled={leads.length === 0}
+                    className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-white py-3 text-xs font-semibold text-[#18191C] shadow-xs disabled:opacity-40"
+                  >
+                    <Smartphone className="h-4 w-4" />
+                    Android / Google (.vcf)
                   </button>
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* KPI Analytics Cards */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-            <div className="rounded-xl border border-[#3f5a66] bg-[#2a4250] p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-400">Scraped Leads</span>
-                <Users className="h-3.5 w-3.5 text-orange-400" />
-              </div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono text-xl font-semibold text-white">{leads.length}</span>
-                {scrapeStats?.filteredOut ? (
-                  <span className="text-[10px] text-slate-500">
-                    ({scrapeStats.filteredOut} filtered)
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#3f5a66] bg-[#2a4250] p-3">
-              <span className="text-[11px] font-medium text-slate-400">WhatsApp Verified</span>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="font-mono text-xl font-semibold text-orange-400">{leads.length}</span>
-                <span className="text-[10px] text-slate-500">100% valid</span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#3f5a66] bg-[#2a4250] p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-400">Outreach Rate</span>
-                <span className="font-mono text-[11px] text-orange-400">{contactedPercentage}%</span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#3f5a66]">
-                <div
-                  className="h-full bg-orange-400 transition-all duration-500"
-                  style={{ width: `${contactedPercentage}%` }}
-                />
-              </div>
-            </div>
-
-            <div
-              onClick={() => setIsKeyModalOpen(true)}
-              className="cursor-pointer rounded-xl border border-[#3f5a66] bg-[#2a4250] p-3 transition hover:border-[#486470]"
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-medium text-slate-400 truncate">Apify Pool</span>
-                <span className="h-2 w-2 shrink-0 rounded-full bg-orange-400" />
-              </div>
-              <div className="mt-1 font-mono text-xs text-white">
-                <span className="font-semibold">{activeKeyInfo?.total ?? 1} Keys</span>
-                <span className="block text-[10px] text-slate-500 truncate">
-                  {activeKeyInfo?.masked ? activeKeyInfo.masked.slice(0, 12) : "Active"}
-                </span>
+              <div className="rounded-3xl bg-[#F4F5F7] p-6 space-y-3">
+                <h2 className="text-base font-bold text-[#18191C]">Workspace Controls</h2>
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsKeyModalOpen(true)}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#18191C] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    <Key className="h-3.5 w-3.5" /> Manage Apify Key Pool ({activeKeyInfo?.total ?? 1})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearLeads}
+                    disabled={leads.length === 0}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-semibold text-rose-600 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Clear Scraped Queue
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearCRM}
+                    disabled={crmLeads.length === 0}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-semibold text-rose-600 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Clear Local CRM Cache
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </header>
+        )}
+      </main>
 
-        {/* Workspace Body */}
-        <div data-lenis-prevent className="flex-1 overflow-auto p-6">
-          {isScraping ? (
-            /* SKELETON LOADING STATE */
-            <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-2xl border border-[#486470] bg-[#2a4250] p-4">
-                <div className="flex items-center gap-3">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-orange-400 border-t-transparent" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">
-                      Crawling Google Maps for &ldquo;{searchQuery}&rdquo;
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      Querying Apify actor and validating phone numbers.
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-md border border-[#486470] bg-[#324d58] px-2.5 py-1 font-mono text-xs text-slate-400">
-                  Target: {maxResults} leads
-                </span>
-              </div>
+      {/* INTERACTIVE PITCH & DETAILS DRAWER */}
+      <LeadDrawer
+        key={selectedLead?.id ?? "none"}
+        lead={selectedLead}
+        serialName={selectedLeadSerial}
+        crmLead={selectedLeadCrm}
+        location={effectiveLocation}
+        pitchTemplate={pitchTemplate}
+        isStarred={selectedLead ? starredIds.has(selectedLead.id) : false}
+        onToggleStar={toggleStar}
+        onClose={() => setSelectedLead(null)}
+        onToggleStage={handleToggleStage}
+        onSaveNotes={handleSaveNotes}
+        onSendWhatsApp={handleSendWhatsApp}
+      />
 
-              <div className="rounded-2xl border border-[#486470] bg-[#2a4250] overflow-hidden divide-y divide-[#486470]">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="flex items-center justify-between gap-4 p-4 animate-pulse">
-                    <div className="flex items-center gap-3">
-                      <div className="h-4 w-6 rounded bg-[#3f5a66]" />
-                      <div className="h-6 w-36 rounded bg-[#3f5a66]" />
-                      <div className="space-y-1">
-                        <div className="h-4 w-40 rounded bg-[#3f5a66]" />
-                        <div className="h-3 w-24 rounded bg-[#334f5a]" />
-                      </div>
-                    </div>
-                    <div className="h-4 w-28 rounded bg-[#3f5a66]" />
-                    <div className="h-8 w-28 rounded-xl bg-[#3f5a66]" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : leads.length === 0 ? (
-            /* EMPTY STATE */
-            <div className="flex h-full min-h-[460px] flex-col items-center justify-center">
-              <div className="w-full max-w-xl rounded-2xl border border-[#486470] bg-[#253d47] p-8 text-center shadow-2xl">
-                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-orange-400/30 bg-orange-950/20">
-                  <Globe className="h-6 w-6 text-orange-400" />
-                </div>
-                <h3 className="text-xl font-semibold tracking-tight text-white">
-                  Local Business Lead Generation &amp; WhatsApp Outreach
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                  Enter your target query on the left. The app crawls Google Maps, generates
-                  formatted contact files for both Apple and Android, and prepares personalized WhatsApp chats.
-                </p>
+      {/* MODALS */}
+      <ScrapeModal
+        open={isScrapeModalOpen}
+        onClose={() => setIsScrapeModalOpen(false)}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        recentSearches={recentSearches}
+        maxResults={maxResults}
+        setMaxResults={setMaxResults}
+        effectiveLocation={effectiveLocation}
+        locationOverride={locationOverride}
+        setLocationOverride={setLocationOverride}
+        pitchTemplate={pitchTemplate}
+        setPitchTemplate={setPitchTemplate}
+        onInsertVariable={(t) =>
+          setPitchTemplate((prev) => (prev.includes(t) ? prev : `${prev.trim()} ${t}`))
+        }
+        isScraping={isScraping}
+        errorMessage={errorMessage}
+        onSubmit={handleRunScraper}
+        onOpenKeyModal={() => setIsKeyModalOpen(true)}
+      />
 
-                {/* 3 Step Workflow */}
-                <div className="mt-6 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
-                  <div className="rounded-xl border border-[#486470] bg-[#324d58] p-3.5">
-                    <span className="font-mono text-xs font-semibold text-orange-400">Step 1</span>
-                    <p className="mt-1 text-xs font-medium text-white">Scrape Places</p>
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Collects validated phone numbers and business names.
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#486470] bg-[#324d58] p-3.5">
-                    <span className="font-mono text-xs font-semibold text-orange-400">Step 2</span>
-                    <p className="mt-1 text-xs font-medium text-white">Sync Contacts</p>
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Export .vcf for Apple or Android to save contacts safely.
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#486470] bg-[#324d58] p-3.5">
-                    <span className="font-mono text-xs font-semibold text-orange-400">Step 3</span>
-                    <p className="mt-1 text-xs font-medium text-white">1-Click WhatsApp</p>
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Launches WhatsApp Desktop or Web prefilled with your pitch.
-                    </p>
-                  </div>
-                </div>
+      <KeyPoolModal
+        open={isKeyModalOpen}
+        onClose={() => setIsKeyModalOpen(false)}
+        keyInputText={keyInputText}
+        setKeyInputText={setKeyInputText}
+        isValidatingKey={isValidatingKey}
+        keyValidationStatus={keyValidationStatus}
+        customKeys={customKeys}
+        onAddSingleKey={handleAddSingleKey}
+        onRemoveCustomKey={handleRemoveCustomKey}
+      />
 
-                {/* Quick start queries */}
-                <div className="mt-6 border-t border-[#3f5a66] pt-4 text-left">
-                  <span className="text-xs font-medium text-slate-400">Try these instant searches:</span>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {QUICK_SEARCH_PROMPTS.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        onClick={() => setSearchQuery(prompt)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#486470] bg-[#324d58] px-3 py-1.5 text-xs text-slate-300 transition hover:border-[#5a7880] hover:text-white"
-                      >
-                        <span>{prompt}</span>
-                        <ArrowRight className="h-3 w-3 text-orange-400" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : filteredLeads.length === 0 ? (
-            /* NO SEARCH MATCHES */
-            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-[#486470] bg-[#2a4250] text-center">
-              <Filter className="h-8 w-8 text-slate-500 mb-2" />
-              <p className="text-sm font-medium text-white">No leads match filter</p>
-              <p className="mt-1 text-xs text-slate-400">
-                Try clearing your search query or switching status filters.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setTableFilter("");
-                  setStatusFilter("all");
-                }}
-                className="mt-3 rounded-lg border border-[#486470] bg-[#324d58] px-3 py-1.5 text-xs font-medium text-white hover:border-[#5a7880]"
-              >
-                Reset filters
-              </button>
-            </div>
-          ) : (
-            /* LEADS DISPLAY: RESPONSIVE DESKTOP TABLE & MOBILE CARDS */
-            <div className="rounded-2xl border border-[#486470] bg-[#2a4250] overflow-hidden">
-              {/* DESKTOP TABLE (md+): Perfectly aligned in 1 window, NO horizontal scroll needed */}
-              <div className="hidden md:block overflow-hidden">
-                <table className="w-full border-collapse text-left text-sm table-fixed">
-                  <colgroup>
-                    <col className="w-10" />
-                    <col className="w-56 lg:w-64 xl:w-72" />
-                    <col className="" />
-                    <col className="w-40 lg:w-44" />
-                    <col className="w-44 lg:w-48" />
-                  </colgroup>
-                  <thead className="border-b border-[#486470] bg-[#324d58] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    <tr>
-                      <th className="px-3 py-3 text-center">#</th>
-                      <th className="px-3.5 py-3">Contact Name (.vcf)</th>
-                      <th className="px-3.5 py-3">Business Details</th>
-                      <th className="px-3.5 py-3">Verified Phone</th>
-                      <th className="px-3.5 py-3 text-right">Outreach Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#3f5a66]">
-                    {filteredLeads.map(({ lead, index }) => {
-                      const assignedName = buildSequentialContactName(
-                        lead.title,
-                        effectiveLocation,
-                        index + 1
-                      );
-                      const pitchPreview = renderPitchMessage(
-                        pitchTemplate,
-                        lead.title,
-                        effectiveLocation,
-                        lead
-                      );
-                      const isOpened = openedIds.has(lead.id);
-                      const isCopied = copiedId === lead.id;
-
-                      return (
-                        <tr
-                          key={lead.id}
-                          className={`group transition-colors ${
-                            isOpened ? "bg-orange-950/15" : "hover:bg-[#324d58]"
-                          }`}
-                        >
-                          <td className="px-3 py-3 font-mono text-xs text-slate-500 text-center">
-                            {String(index + 1).padStart(2, "0")}
-                          </td>
-
-                          <td className="px-3.5 py-3">
-                            <span className="inline-flex items-center rounded-lg border border-orange-400/30 bg-orange-950/20 px-2.5 py-1 font-mono text-xs font-medium text-orange-300">
-                              {assignedName}
-                            </span>
-                          </td>
-
-                          <td className="px-3.5 py-3 min-w-0">
-                            <div className="flex items-center gap-1.5 font-medium text-white truncate">
-                              <span className="truncate">{lead.title}</span>
-                              {lead.googleMapsUrl && (
-                                <a
-                                  href={lead.googleMapsUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-slate-500 hover:text-orange-400 shrink-0"
-                                  title="View on Google Maps"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              )}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
-                              {lead.category && <span>{lead.category}</span>}
-                              {typeof lead.rating === "number" && (
-                                <span className="inline-flex items-center gap-0.5 text-amber-400 font-mono">
-                                  <Star className="h-3 w-3 fill-amber-400" />
-                                  {lead.rating.toFixed(1)}
-                                  {typeof lead.reviewsCount === "number" && (
-                                    <span className="text-slate-500 font-sans">
-                                      ({lead.reviewsCount})
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                              {lead.address && (
-                                <span className="truncate max-w-[220px]" title={lead.address}>
-                                  {lead.address}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500" title={pitchPreview}>
-                              <span className="text-slate-400 font-medium">Pitch:</span> {pitchPreview}
-                            </p>
-                          </td>
-
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <span className="flex items-center gap-1 font-mono text-xs text-slate-200">
-                                <Phone className="h-3 w-3 text-slate-500" />
-                                {lead.phone}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyPhone(lead)}
-                                className="rounded p-1 text-slate-500 hover:bg-[#3f5a66] hover:text-white"
-                                title="Copy phone number"
-                              >
-                                {isCopied ? (
-                                  <Check className="h-3.5 w-3.5 text-orange-400" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                              </button>
-                            </div>
-                          </td>
-
-                          <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenWhatsAppDesktop(lead)}
-                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg py-1.5 px-3 text-xs font-semibold transition active:scale-[0.98] ${
-                                  isOpened
-                                    ? "border border-orange-400/40 bg-[#324d58] text-orange-300 hover:border-orange-400/60"
-                                    : "bg-orange-400 text-black hover:bg-orange-400"
-                                }`}
-                                title="Launch native WhatsApp Desktop protocol"
-                              >
-                                {isOpened ? (
-                                  <>
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                    Done
-                                  </>
-                                ) : (
-                                  <>
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                    WhatsApp
-                                  </>
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleOpenWhatsAppWeb(lead)}
-                                className="rounded-lg border border-[#4c6872] bg-[#324d58] p-1.5 text-slate-400 hover:border-[#5a7880] hover:text-white"
-                                title="Open WhatsApp Web in new tab"
-                              >
-                                <Globe className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* MOBILE CARDS (< md): Touch-friendly, zero horizontal scroll */}
-              <div className="block md:hidden divide-y divide-[#3f5a66]">
-                {filteredLeads.map(({ lead, index }) => {
-                  const assignedName = buildSequentialContactName(
-                    lead.title,
-                    effectiveLocation,
-                    index + 1
-                  );
-                  const pitchPreview = renderPitchMessage(
-                    pitchTemplate,
-                    lead.title,
-                    effectiveLocation,
-                    lead
-                  );
-                  const isOpened = openedIds.has(lead.id);
-                  const isCopied = copiedId === lead.id;
-
-                  return (
-                    <div
-                      key={lead.id}
-                      className={`p-4 space-y-3 transition-colors ${
-                        isOpened ? "bg-orange-950/15" : "bg-[#2a4250]"
-                      }`}
-                    >
-                      {/* Row 1: Index + Done badge */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <span className="font-mono text-[10px] text-slate-500">
-                            #{String(index + 1).padStart(2, "0")} · Contact
-                          </span>
-                          {/* Contact name — truncates cleanly on small screens */}
-                          <span className="inline-block max-w-full truncate rounded-md border border-orange-400/30 bg-orange-950/20 px-2 py-0.5 font-mono text-xs font-medium text-orange-300" title={assignedName}>
-                            {assignedName}
-                          </span>
-                        </div>
-                        {isOpened && (
-                          <span className="shrink-0 inline-flex items-center gap-1 rounded bg-orange-400/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
-                            <CheckCircle2 className="h-3 w-3" /> Done
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Row 2: Business title + Maps link */}
-                      <div>
-                        <div className="flex items-start gap-1.5 font-medium text-white">
-                          <span className="leading-snug">{lead.title}</span>
-                          {lead.googleMapsUrl && (
-                            <a
-                              href={lead.googleMapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="shrink-0 mt-0.5 text-slate-500 hover:text-orange-400"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
-                          {lead.category && <span>{lead.category}</span>}
-                          {typeof lead.rating === "number" && (
-                            <span className="inline-flex items-center gap-0.5 text-amber-400 font-mono">
-                              <Star className="h-3 w-3 fill-amber-400" />
-                              {lead.rating.toFixed(1)}
-                              {typeof lead.reviewsCount === "number" && (
-                                <span className="text-slate-500 font-sans">
-                                  ({lead.reviewsCount})
-                                </span>
-                              )}
-                            </span>
-                          )}
-                          {lead.address && (
-                            <span className="w-full truncate text-slate-500" title={lead.address}>
-                              {lead.address}
-                            </span>
-                          )}
-                        </div>
-                        {/* Pitch preview */}
-                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-500 leading-snug">
-                          <span className="text-slate-400 font-medium">Pitch:</span>{" "}
-                          {pitchPreview}
-                        </p>
-                      </div>
-
-                      {/* Row 3: Phone + Copy | WhatsApp buttons — stacked on very small, row on sm+ */}
-                      <div className="flex flex-col gap-2 border-t border-[#3f5a66] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                        {/* Phone */}
-                        <div className="flex items-center gap-1.5 font-mono text-xs text-slate-200">
-                          <Phone className="h-3 w-3 shrink-0 text-slate-500" />
-                          <span className="break-all">{lead.phone}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyPhone(lead)}
-                            className="shrink-0 rounded p-1 text-slate-400 hover:bg-[#3f5a66] hover:text-white"
-                            title="Copy phone"
-                          >
-                            {isCopied ? (
-                              <Check className="h-3.5 w-3.5 text-orange-400" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        </div>
-
-                        {/* Action buttons */}
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenWhatsAppDesktop(lead)}
-                            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-4 text-xs font-semibold transition active:scale-[0.98] ${
-                              isOpened
-                                ? "border border-orange-400/40 bg-[#324d58] text-orange-300"
-                                : "bg-orange-400 text-black hover:bg-orange-300"
-                            }`}
-                          >
-                            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                            WhatsApp
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenWhatsAppWeb(lead)}
-                            className="rounded-lg border border-[#4c6872] bg-[#324d58] p-2 text-slate-400 hover:border-[#5a7880] hover:text-white"
-                            title="Open WhatsApp Web"
-                          >
-                            <Globe className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    )}
-  </main>
-
-      {/* API KEY POOL MODAL */}
-      {isKeyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-[#4c6872] bg-[#2a4250] p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#3f5a66] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-400/10 text-orange-400">
-                  <Key className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-white">Apify Free Keys Pool</h3>
-                  <p className="text-xs text-slate-400">Automatic multi-account failover &amp; rotation</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsKeyModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-[#3f5a66] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl border border-orange-400/20 bg-orange-950/20 p-3 text-xs text-orange-300 leading-relaxed">
-              <strong>How Free Keys Failover Works:</strong> Each free Apify key includes $5/month.
-              When one free key runs out of credits or hits a rate limit, LeadFlow automatically
-              switches to the next key in this pool without interrupting your scraping!
-            </div>
-
-            {/* Add New Key */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-300">
-                Add another Apify Free API Key:
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={keyInputText}
-                  onChange={(e) => setKeyInputText(e.target.value)}
-                  placeholder="apify_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                  className="flex-1 rounded-xl border border-[#486470] bg-[#324d58] px-3.5 py-2 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-orange-400/50"
-                />
-                <button
-                  type="button"
-                  disabled={isValidatingKey || !keyInputText.trim()}
-                  onClick={handleAddSingleKey}
-                  className="rounded-xl bg-orange-400 px-4 py-2 text-xs font-semibold text-black hover:bg-orange-400 disabled:opacity-50"
-                >
-                  {isValidatingKey ? "Checking..." : "Verify & Add"}
-                </button>
-              </div>
-              {keyValidationStatus && (
-                <p className="text-xs text-orange-400">{keyValidationStatus}</p>
-              )}
-            </div>
-
-            {/* List of Custom Keys */}
-            <div className="space-y-2">
-              <span className="text-xs font-medium text-slate-300">
-                Configured Key Pool ({customKeys.length} browser keys + env keys):
-              </span>
-              <div className="max-h-48 overflow-y-auto rounded-xl border border-[#3f5a66] bg-[#324d58] p-2 divide-y divide-[#3f5a66]">
-                <div className="flex items-center justify-between p-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-orange-400" />
-                    <span className="font-mono text-slate-300">Primary Key (.env.local)</span>
-                  </div>
-                  <span className="rounded bg-[#3f5a66] px-2 py-0.5 text-[10px] text-slate-400">System Key</span>
-                </div>
-
-                {customKeys.map((key, idx) => (
-                  <div key={key} className="flex items-center justify-between p-2 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-orange-400" />
-                      <span className="font-mono text-slate-300">
-                        Key #{idx + 2}: {key.slice(0, 14)}...{key.slice(-4)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCustomKey(idx)}
-                      className="text-slate-500 hover:text-rose-400"
-                      title="Remove key from pool"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-
-                {customKeys.length === 0 && (
-                  <div className="p-3 text-center text-xs text-slate-500">
-                    No custom keys added yet. Add additional free Apify keys above for infinite auto-rotation!
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setIsKeyModalOpen(false)}
-                className="rounded-xl bg-[#3f5a66] px-4 py-2 text-xs font-medium text-white hover:bg-[#4d6973]"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ANDROID IMPORT GUIDE MODAL */}
-      {showAndroidGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#4c6872] bg-[#2a4250] p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#3f5a66] pb-3">
-              <div className="flex items-center gap-2">
-                <Smartphone className="h-5 w-5 text-orange-400" />
-                <h3 className="text-sm font-semibold text-white">How to Sync on Android</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAndroidGuide(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-[#3f5a66] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <ol className="space-y-3 text-xs text-slate-300">
-              <li className="flex items-start gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-400/20 text-[11px] font-bold text-orange-400">
-                  1
-                </span>
-                <span>
-                  Click <strong>Android / Google (.vcf)</strong> to download the contact file.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-400/20 text-[11px] font-bold text-orange-400">
-                  2
-                </span>
-                <span>
-                  On your Android phone, tap the downloaded file in your notification bar or Google Files app.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-400/20 text-[11px] font-bold text-orange-400">
-                  3
-                </span>
-                <span>
-                  Select <strong>Google Contacts</strong> or <strong>Device Contacts</strong>.
-                  All sequential contacts are imported in seconds!
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-400/20 text-[11px] font-bold text-orange-400">
-                  4
-                </span>
-                <span>
-                  Alternatively, open <strong>contacts.google.com</strong> on your computer, click <em>Import</em>, and select this file to auto-sync across all your Android devices!
-                </span>
-              </li>
-            </ol>
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAndroidGuide(false)}
-                className="rounded-xl bg-orange-400 px-4 py-2 text-xs font-semibold text-black hover:bg-orange-400"
-              >
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AndroidGuideModal open={showAndroidGuide} onClose={() => setShowAndroidGuide(false)} />
     </div>
   );
 }

@@ -222,13 +222,19 @@ export function saveOfferSettings(config: OfferSettingsConfig): void {
   } catch {}
 }
 
+const EXPLICIT_HOSPITALITY_RE =
+  /\b(cafes?|coffee|restaurants?|bistros?|baker(?:y|ies)|pastr(?:y|ies)|pizzas?|burgers?|diners?|dhabas?|kitchens?|catering|eater(?:y|ies)|ice\s*creams?|chai|tea\s*(?:stall|shop|house|bar)|sweets?|biryani|momos|tiffin|hospitality)\b/i;
+
+const EXPLICIT_CLOTHING_RE =
+  /\b(textiles?|cloth(?:es|ing|ier)?|garments?|apparels?|wear|menswear|womenswear|kidswear|footwear|tailors?|sarees?|kurtas?|lehengas?|drapers?|fabrics?|handloom|fashion|boutiques?|vastra|emporiums?)\b/i;
+
 const NICHE_KEYWORDS: Record<Exclude<NicheCategory, "other">, RegExp> = {
   hospitality:
-    /\b(cafe|coffee|restaurant|bistro|bakery|pastry|pizza|burger|diner|tea|chai|lounge|food|dhaba|sweet|kitchen|bar|pub|ice\s*cream|juice|eatery|catering|hospitality)\b/i,
+    /\b(cafes?|coffee|restaurants?|bistros?|baker(?:y|ies)|pastr(?:y|ies)|pizzas?|burgers?|diners?|tea|chai|lounge|food|dhabas?|sweets?|kitchens?|bars?|pubs?|ice\s*cream|juice|eater(?:y|ies)|catering|hospitality)\b/i,
   medical:
-    /\b(hospital|clinic|dentist|dental|doctor|medical|pharmacy|chemist|health|physio|diagnostic|eye|ortho|vet|pathology|lab|nursing|implant)\b/i,
+    /\b(hospitals?|clinics?|dentists?|dental|doctors?|medical|pharmac(?:y|ies)|chemists?|health|physio|diagnostics?|eye|ortho|vet|pathology|labs?|nursing|implant)\b/i,
   retail:
-    /\b(cloth(?:es|ing)?|garments?|apparel|menswear|womenswear|kidswear|footwear|tailor|textile|saree|kurta|showroom|fashion|salon|spa|gym|fitness|yoga|boutique|shop|store|retail|electronics|mart|supermarket|jewel|barber|beauty|studio|parlour|parlor|hardware|furniture)\b/i,
+    /\b(textiles?|cloth(?:es|ing|ier)?|garments?|apparels?|wear|menswear|womenswear|kidswear|footwear|tailors?|sarees?|kurtas?|lehengas?|drapers?|fabrics?|handloom|showrooms?|fashion|salons?|spas?|gyms?|fitness|yoga|boutiques?|shops?|stores?|retails?|electronics|marts?|supermarkets?|jewel(?:lery|ry|ers?)?|barbers?|beauty|studios?|parlours?|parlors?|hardware|furniture|emporiums?|vastra)\b/i,
 };
 
 const MENU_URL_PATTERN = /\b(menu|qr-menu|menu-qr|menu_qr)\b/i;
@@ -237,17 +243,45 @@ export function isMenuDemoUrl(url: string): boolean {
   return MENU_URL_PATTERN.test(url.trim());
 }
 
+function classifyText(text: string): NicheCategory | null {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  const isClothingOrTextile = EXPLICIT_CLOTHING_RE.test(clean);
+  const isFoodOrCafe = EXPLICIT_HOSPITALITY_RE.test(clean);
+
+  // Explicit retail/clothing/textile signals beat ambiguous hospitality keywords like "bar" or "tea"
+  if (isClothingOrTextile && !isFoodOrCafe) return "retail";
+  if (NICHE_KEYWORDS.medical.test(clean)) return "medical";
+  if (NICHE_KEYWORDS.hospitality.test(clean) && !isClothingOrTextile) return "hospitality";
+  if (NICHE_KEYWORDS.retail.test(clean)) return "retail";
+  if (NICHE_KEYWORDS.hospitality.test(clean)) return "hospitality";
+  return null;
+}
+
 /** Classify raw Google Maps category / title / search query into one of 4 business niche sections */
 export function classifyNiche(
   category?: string,
   title?: string,
   searchQuery?: string
 ): NicheCategory {
-  const haystack = `${category ?? ""} ${title ?? ""} ${searchQuery ?? ""}`;
-  if (NICHE_KEYWORDS.hospitality.test(haystack)) return "hospitality";
-  if (NICHE_KEYWORDS.medical.test(haystack)) return "medical";
-  if (NICHE_KEYWORDS.retail.test(haystack)) return "retail";
-  return "other";
+  const categoryTrimmed = (category ?? "").trim();
+  const titleMatch = classifyText(title ?? "");
+  const isGenericOrOverriddenLabel =
+    !categoryTrimmed ||
+    categoryTrimmed === "Other Businesses" ||
+    categoryTrimmed === "Cafés & Restaurants";
+
+  // Let explicit business-name signals (e.g. "Textiles", "Wear", "Boutique", "Store", "Clinic")
+  // recover rows even if a previous CRM sync left a generic or stale category label.
+  if (titleMatch && (titleMatch === "retail" || titleMatch === "medical" || isGenericOrOverriddenLabel)) {
+    return titleMatch;
+  }
+
+  const ownMatch = classifyText(`${categoryTrimmed} ${title ?? ""}`);
+  if (ownMatch) return ownMatch;
+
+  return classifyText(searchQuery ?? "") ?? "other";
 }
 
 export function getNicheMeta(niche: NicheCategory): NicheMeta {

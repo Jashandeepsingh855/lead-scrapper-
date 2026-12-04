@@ -11,6 +11,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
   Copy,
@@ -188,6 +190,8 @@ export default function LeadDashboardClient({
   const [overviewFilter, setOverviewFilter] = useState<OverviewFilter>("all");
   const [nicheFilter, setNicheFilter] = useState<NicheFilter>("all");
   const [sortByOpportunity, setSortByOpportunity] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const LEADS_PER_PAGE = 10;
   const [scrapeToast, setScrapeToast] = useState<string | null>(null);
   const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
   const [calledIds, setCalledIds] = useState<Set<string>>(new Set());
@@ -444,7 +448,7 @@ export default function LeadDashboardClient({
       );
     }, bentoGridRef);
     return () => ctx.revert();
-  }, [isMounted, navView, leads.length, overviewFilter, nicheFilter, sortByOpportunity]);
+  }, [isMounted, navView, leads.length, overviewFilter, nicheFilter, sortByOpportunity, currentPage]);
 
   // Derived Location
   const autoDetectedLocation = useMemo(() => extractLocationFromQuery(searchQuery), [searchQuery]);
@@ -470,9 +474,11 @@ export default function LeadDashboardClient({
     (lead: ScrapedLead): NicheCategory => {
       if (leadNicheOverrides[lead.id]) return leadNicheOverrides[lead.id];
       const crmNiche = getCrmForLead(lead)?.niche;
+      const detected = classifyNiche(lead.category || crmNiche, lead.title);
+      if (detected !== "other") return detected;
       const matched = NICHE_CATEGORIES.find((c) => c.label === crmNiche);
       if (matched) return matched.id;
-      return classifyNiche(lead.category, lead.title, searchQuery);
+      return classifyNiche(lead.category, lead.title, crmNiche ? "" : searchQuery);
     },
     [leadNicheOverrides, getCrmForLead, searchQuery]
   );
@@ -620,17 +626,13 @@ export default function LeadDashboardClient({
       .slice(0, limit);
   }, [leads, openedIds, getCrmForLead, batchSize]);
 
-  // Top 3 actionable leads for Priority Outreach stack (48h follow-ups first, then highest opportunity)
-  const priorityLeads = useMemo(() => {
-    return [...leads]
-      .sort((a, b) => {
-        const dueA = isFollowUpDue(getCrmForLead(a), nowMs) ? 1 : 0;
-        const dueB = isFollowUpDue(getCrmForLead(b), nowMs) ? 1 : 0;
-        if (dueA !== dueB) return dueB - dueA;
-        return computeOpportunity(b).score - computeOpportunity(a).score;
-      })
-      .slice(0, 3);
-  }, [leads, getCrmForLead, nowMs]);
+  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / LEADS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStart = (safePage - 1) * LEADS_PER_PAGE;
+  const paginatedLeads = useMemo(
+    () => filteredLeads.slice(pageStart, pageStart + LEADS_PER_PAGE),
+    [filteredLeads, pageStart]
+  );
 
   // CRM Pipeline derivations
   const crmCities = useMemo(() => {
@@ -1268,11 +1270,14 @@ export default function LeadDashboardClient({
                     ref={searchInputRef}
                     type="text"
                     value={navView === "pipeline" ? crmSearch : tableFilter}
-                    onChange={(e) =>
-                      navView === "pipeline"
-                        ? setCrmSearch(e.target.value)
-                        : setTableFilter(e.target.value)
-                    }
+                    onChange={(e) => {
+                      if (navView === "pipeline") {
+                        setCrmSearch(e.target.value);
+                      } else {
+                        setTableFilter(e.target.value);
+                        setCurrentPage(1);
+                      }
+                    }}
                     onBlur={() => {
                       if (!(navView === "pipeline" ? crmSearch : tableFilter)) {
                         setShowSearchInput(false);
@@ -1388,15 +1393,18 @@ export default function LeadDashboardClient({
             </div>
           )}
 
-          {/* VIEW 1: OVERVIEW (3 PASTEL METRICS + MIDDLE SPLIT + BORDERLESS REQUEST TABLE) */}
+          {/* VIEW 1: OVERVIEW (KPI ROW + FILTERS + PAGINATED ACTION LIST) */}
           {navView === "overview" && (
-            <div ref={bentoGridRef} className="space-y-6">
+            <div ref={bentoGridRef} className="space-y-5">
               {/* TOP 3 EQUAL PASTEL STAT CARDS */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 {/* Butter Amber Card */}
                 <button
                   type="button"
-                  onClick={() => setOverviewFilter(overviewFilter === "pending" ? "all" : "pending")}
+                  onClick={() => {
+                    setOverviewFilter(overviewFilter === "pending" ? "all" : "pending");
+                    setCurrentPage(1);
+                  }}
                   className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#F7D774] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
                     overviewFilter === "pending" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
@@ -1413,16 +1421,48 @@ export default function LeadDashboardClient({
                 </button>
 
                 {/* Powder Blue Card */}
-                <button
-                  type="button"
-                  onClick={() => setOverviewFilter(overviewFilter === "msg_sent" ? "all" : "msg_sent")}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setOverviewFilter(overviewFilter === "msg_sent" ? "all" : "msg_sent");
+                    setCurrentPage(1);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setOverviewFilter(overviewFilter === "msg_sent" ? "all" : "msg_sent");
+                      setCurrentPage(1);
+                    }
+                  }}
                   className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#CEDCEB] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
                     overviewFilter === "msg_sent" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
-                  <span className="text-xs font-medium text-[#2A3746]">
-                    Sent ({timeframe.toLowerCase()})
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#2A3746]">
+                      Sent ({timeframe.toLowerCase()})
+                    </span>
+                    <div
+                      className="flex items-center gap-0.5 rounded-full bg-white/70 p-0.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {(["TODAY", "7D", "ALL"] as const).map((tf) => (
+                        <button
+                          key={tf}
+                          type="button"
+                          onClick={() => setTimeframe(tf)}
+                          className={`cursor-pointer rounded-full px-2 py-0.5 text-[9px] font-bold transition ${
+                            timeframe === tf
+                              ? "bg-[#1D1E22] text-white"
+                              : "text-slate-600 hover:text-[#1D1E22]"
+                          }`}
+                        >
+                          {tf}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="mt-4 flex items-end justify-between">
                     <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
                       {bentoMetrics.timeframeSent}
@@ -1431,12 +1471,15 @@ export default function LeadDashboardClient({
                       <Send className="h-4 w-4" />
                     </span>
                   </div>
-                </button>
+                </div>
 
                 {/* Soft Lavender Card */}
                 <button
                   type="button"
-                  onClick={() => setOverviewFilter(overviewFilter === "replied" ? "all" : "replied")}
+                  onClick={() => {
+                    setOverviewFilter(overviewFilter === "replied" ? "all" : "replied");
+                    setCurrentPage(1);
+                  }}
                   className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#E2D8EB] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
                     overviewFilter === "replied" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
@@ -1453,200 +1496,42 @@ export default function LeadDashboardClient({
                 </button>
               </div>
 
-              {/* MIDDLE TWO-COLUMN ROW: PRIORITY OUTREACH STACK + MY PIPELINE CARD */}
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                {/* Left: Priority Outreach (Stacked Cards) */}
-                <div className="lg:col-span-7 flex flex-col">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold tracking-tight text-[#1D1E22]">
-                      Priority Outreach
-                    </h2>
-                    <div className="flex items-center gap-1 rounded-full bg-[#F3F4F6] p-0.5">
-                      {(["TODAY", "7D", "ALL"] as const).map((tf) => (
-                        <button
-                          key={tf}
-                          type="button"
-                          onClick={() => setTimeframe(tf)}
-                          className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
-                            timeframe === tf
-                              ? "bg-[#1D1E22] text-white"
-                              : "text-slate-500 hover:text-[#1D1E22]"
-                          }`}
-                        >
-                          {tf}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {priorityLeads.length === 0 ? (
-                    <div className="bento-card flex flex-1 flex-col justify-between rounded-[20px] border border-[#E6E8EC] bg-[#FAFBFB] p-5">
-                      <div>
-                        <p className="text-sm font-bold text-[#1D1E22]">
-                          Ready to scrape local businesses
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Search any niche &amp; city to pull Google Maps numbers directly here.
-                        </p>
-                      </div>
-                      <form onSubmit={handleRunScraper} className="mt-4 flex flex-col gap-2 sm:flex-row">
-                        <div className="relative flex-1">
-                          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                          <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search any business category and city..."
-                            className="w-full rounded-full border border-[#E5E7EB] bg-white py-2 pr-3 pl-9 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22]"
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={isScraping || !searchQuery.trim()}
-                          className="cursor-pointer rounded-full bg-[#1D1E22] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F3137] disabled:opacity-45"
-                        >
-                          {isScraping ? "Scraping..." : "Scrape Now"}
-                        </button>
-                      </form>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {priorityLeads.map((lead) => {
-                        const crm = getCrmForLead(lead);
-                        const due = isFollowUpDue(crm, nowMs);
-                        const opp = computeOpportunity(lead);
-                        const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
-                        const subtitle = due
-                          ? "48h follow-up ready — send custom preview link"
-                          : opp.needsReviewQr
-                          ? "Low Google reviews — pitch Smart Review QR"
-                          : opp.needsDigitalHub
-                          ? "No website listed — pitch Digital Menu / Hub"
-                          : `${lead.phone} · ${getNicheMeta(getLeadNiche(lead)).shortLabel}`;
-
-                        return (
-                          <button
-                            key={lead.id}
-                            type="button"
-                            onClick={() => setSelectedLead(lead)}
-                            className="bento-card flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] px-4 py-3 text-left transition hover:border-[#D5D8DF] hover:bg-white hover:shadow-xs"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E2D8EB] font-mono text-xs font-bold text-[#1D1E22]">
-                                {monogram}
-                              </span>
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-[#1D1E22]">
-                                  {lead.title}
-                                </p>
-                                <p className="truncate text-xs text-slate-500">{subtitle}</p>
-                              </div>
-                            </div>
-                            <span
-                              className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                                due
-                                  ? "bg-[#F7D774] text-[#1D1E22]"
-                                  : "bg-white text-slate-500 ring-1 ring-[#E5E7EB]"
-                              }`}
-                            >
-                              {due ? "48h Due" : lead.rating ? `${lead.rating.toFixed(1)}★` : "Open"}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Right: My Pipeline Card (Matching My Clients) */}
-                <div className="lg:col-span-5 flex flex-col">
-                  <div className="bento-card flex flex-1 flex-col justify-between rounded-[22px] border border-[#E6E8EC] bg-white p-5">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[#1D1E22]">My pipeline</span>
-                        <button
-                          type="button"
-                          onClick={() => setNavView("pipeline")}
-                          className="cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
-                        >
-                          View all
-                        </button>
-                      </div>
-
-                      <div className="mt-4 font-mono text-[32px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
-                        {crmLeads.length || leads.length}
-                      </div>
-
-                      <div className="mt-3 flex items-center gap-2">
-                        <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#E2D8EB] px-1.5 font-mono text-[11px] font-bold tabular-nums text-[#1D1E22]">
-                          {bentoMetrics.demoOrDelivered}
-                        </span>
-                        <span className="text-xs font-medium text-slate-500">
-                          demos &amp; delivered deals
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between pt-2">
-                      <div className="flex items-center -space-x-2">
-                        {(leads.length > 0 ? leads.slice(0, 3) : crmLeads.slice(0, 3)).map(
-                          (item, idx) => {
-                            const title =
-                              "title" in item ? item.title : item.business_name;
-                            const bgColors = ["bg-[#F7D774]", "bg-[#CEDCEB]", "bg-[#E2D8EB]"];
-                            return (
-                              <span
-                                key={item.id}
-                                className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-white font-mono text-[11px] font-bold text-[#1D1E22] ${
-                                  bgColors[idx % bgColors.length]
-                                }`}
-                              >
-                                {title.trim().slice(0, 2).toUpperCase()}
-                              </span>
-                            );
-                          }
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setNavView("analytics")}
-                        className="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-full bg-[#1D1E22] px-2.5 font-mono text-[11px] font-bold tabular-nums text-white transition hover:bg-[#2F3137]"
-                        title="Open revenue & city analytics"
-                      >
-                        {analytics.totalRevenueWon > 0
-                          ? `₹${Math.round(analytics.totalRevenueWon / 1000)}k`
-                          : `+${Math.max(0, (crmLeads.length || leads.length) - 3)}`}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* BOTTOM SECTION: SCRAPED LEADS TABLE (SESSION REQUESTS STYLE) */}
+              {/* MAIN PAGINATED OUTREACH ACTION LIST */}
               <section className="space-y-3 pt-1">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-baseline gap-2.5">
                     <h2 className="text-base font-bold tracking-tight text-[#1D1E22]">
-                      Scraped Leads
+                      Outreach Queue
                     </h2>
                     <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
-                      {filteredLeads.length} shown
+                      {filteredLeads.length} total
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setSortByOpportunity((v) => !v)}
-                    className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      sortByOpportunity
-                        ? "bg-[#CEDCEB] text-[#1D1E22]"
-                        : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                    }`}
-                    title="Prioritize businesses needing Review QR or Digital Menu / Hub"
-                  >
-                    Sort by Opportunity
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortByOpportunity((v) => !v);
+                        setCurrentPage(1);
+                      }}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        sortByOpportunity
+                          ? "bg-[#CEDCEB] text-[#1D1E22]"
+                          : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                      }`}
+                      title="Prioritize businesses needing Review QR or Digital Hub"
+                    >
+                      Sort by Opportunity
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNavView("pipeline")}
+                      className="cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
+                    >
+                      Full Pipeline List →
+                    </button>
+                  </div>
                 </div>
 
                 {/* Business Niche + Pipeline Filters */}
@@ -1654,7 +1539,10 @@ export default function LeadDashboardClient({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setNicheFilter("all")}
+                      onClick={() => {
+                        setNicheFilter("all");
+                        setCurrentPage(1);
+                      }}
                       className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
                         nicheFilter === "all"
                           ? "bg-[#1D1E22] text-white"
@@ -1667,7 +1555,10 @@ export default function LeadDashboardClient({
                       <button
                         key={cat.id}
                         type="button"
-                        onClick={() => setNicheFilter(nicheFilter === cat.id ? "all" : cat.id)}
+                        onClick={() => {
+                          setNicheFilter(nicheFilter === cat.id ? "all" : cat.id);
+                          setCurrentPage(1);
+                        }}
                         className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                           nicheFilter === cat.id
                             ? "border-[#1D1E22] bg-[#1D1E22] text-white"
@@ -1691,7 +1582,10 @@ export default function LeadDashboardClient({
                       <button
                         key={tab.id}
                         type="button"
-                        onClick={() => setOverviewFilter(tab.id)}
+                        onClick={() => {
+                          setOverviewFilter(tab.id);
+                          setCurrentPage(1);
+                        }}
                         className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                           overviewFilter === tab.id
                             ? "bg-[#1D1E22] text-white"
@@ -1727,10 +1621,17 @@ export default function LeadDashboardClient({
                   </div>
                 ) : leads.length === 0 ? (
                   <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-8 text-center">
-                    <p className="text-sm font-semibold text-[#1D1E22]">No leads scraped yet</p>
+                    <p className="text-sm font-semibold text-[#1D1E22]">No leads in your workspace yet</p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Click Quick Scrape in the sidebar or search above to fetch verified numbers.
+                      Open the Scrape page to pull local business contacts into your outreach queue.
                     </p>
+                    <Link
+                      href="/scrape"
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
+                    >
+                      <Compass className="h-3.5 w-3.5 text-[#F7D774]" />
+                      Scrape New Leads
+                    </Link>
                   </div>
                 ) : filteredLeads.length === 0 ? (
                   <div className="rounded-2xl bg-[#F7F8F9] p-8 text-center">
@@ -1741,6 +1642,7 @@ export default function LeadDashboardClient({
                         setTableFilter("");
                         setOverviewFilter("all");
                         setNicheFilter("all");
+                        setCurrentPage(1);
                       }}
                       className="mt-3 cursor-pointer rounded-full bg-[#1D1E22] px-4 py-1.5 text-xs font-semibold text-white"
                     >
@@ -1749,12 +1651,12 @@ export default function LeadDashboardClient({
                   </div>
                 ) : (
                   <div>
-                    <div className="hidden sm:flex items-center justify-between border-b border-[#F1F3F5] px-3 pb-2.5 text-[11px] font-medium text-slate-400">
+                    <div className="hidden sm:flex items-center justify-between border-b border-[#F1F3F5] px-3 pb-2 text-[11px] font-medium text-slate-400">
                       <span>Business</span>
                       <span>Phone · Stage · Action</span>
                     </div>
                     <div className="divide-y divide-[#F3F4F6]">
-                      {filteredLeads.map(({ lead, index, niche, opportunity }) => {
+                      {paginatedLeads.map(({ lead, index, niche, opportunity }) => {
                         const crm = getCrmForLead(lead);
                         const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
                         const isCalled = calledIds.has(lead.id);
@@ -1945,6 +1847,73 @@ export default function LeadDashboardClient({
                           </div>
                         );
                       })}
+                    </div>
+
+                    {/* Pagination Controls + Pipeline Shortcut */}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F3F5] pt-3">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        <span className="font-mono font-semibold tabular-nums text-[#1D1E22]">
+                          Showing {pageStart + 1}–{Math.min(pageStart + LEADS_PER_PAGE, filteredLeads.length)} of{" "}
+                          {filteredLeads.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNavView("pipeline")}
+                          className="cursor-pointer font-semibold text-[#1D1E22] underline underline-offset-2 hover:opacity-75"
+                        >
+                          View all in Pipeline List
+                        </button>
+                      </div>
+
+                      {totalPages > 1 && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={safePage <= 1}
+                            onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                            Prev
+                          </button>
+
+                          {Array.from({ length: totalPages }, (_, i) => i + 1)
+                            .filter(
+                              (p) =>
+                                p === 1 ||
+                                p === totalPages ||
+                                Math.abs(p - safePage) <= 1
+                            )
+                            .map((p, idx, arr) => (
+                              <React.Fragment key={p}>
+                                {idx > 0 && arr[idx - 1] !== p - 1 && (
+                                  <span className="px-1 text-xs text-slate-400">…</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setCurrentPage(p)}
+                                  className={`h-7 min-w-7 cursor-pointer rounded-full px-2 font-mono text-xs font-bold tabular-nums transition ${
+                                    safePage === p
+                                      ? "bg-[#1D1E22] text-white"
+                                      : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE]"
+                                  }`}
+                                >
+                                  {p}
+                                </button>
+                              </React.Fragment>
+                            ))}
+
+                          <button
+                            type="button"
+                            disabled={safePage >= totalPages}
+                            onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Next
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2415,49 +2384,11 @@ export default function LeadDashboardClient({
                   }}
                 />
               </div>
-            </div>
-
-            {/* White Floating Queue Cards (Next up to 4 leads in batch) */}
-            <div className="space-y-2">
-              {nextBatchLeads.length === 0 ? (
-                <div className="rounded-2xl bg-white p-4 text-center text-xs text-slate-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-                  {leads.length > 0
-                    ? "Current batch complete! Scrape more leads below."
-                    : "Scrape businesses to queue your next outreach batch."}
-                </div>
-              ) : (
-                nextBatchLeads.slice(0, 4).map((b, idx) => {
-                  const monogram = b.title.trim().slice(0, 2).toUpperCase() || "LD";
-                  const chipColors = [
-                    "bg-[#F7D774]",
-                    "bg-[#CEDCEB]",
-                    "bg-[#E2D8EB]",
-                    "bg-[#E9F7EF]",
-                  ];
-                  return (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setSelectedLead(b)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-2xl bg-white p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:shadow-sm"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-[#1D1E22]">{b.title}</p>
-                        <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-                          {b.phone} · {getNicheMeta(getLeadNiche(b)).shortLabel}
-                        </p>
-                      </div>
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold text-[#1D1E22] ${
-                          chipColors[idx % chipColors.length]
-                        }`}
-                      >
-                        {monogram}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
+              <p className="text-[11px] font-medium text-slate-500">
+                {nextBatchLeads.length > 0
+                  ? `${nextBatchLeads.length} unsent in current batch`
+                  : "Current batch complete"}
+              </p>
             </div>
           </div>
         </div>

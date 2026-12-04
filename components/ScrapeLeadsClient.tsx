@@ -176,16 +176,27 @@ export default function ScrapeLeadsClient({
         setDailyLimit(settingsRes.dailyLimit);
         setBatchSize(settingsRes.batchSize);
       }
-      if (sbLeads && sbLeads.length > 0) {
-        setCrmLeads((prev) => {
-          const map = new Map<string, CRMLead>();
-          prev.forEach((l) => map.set(l.id || l.contact, l));
-          sbLeads.forEach((l) => {
-            const k = l.id || l.contact;
-            map.set(k, { ...(map.get(k) || {}), ...l });
+      if (sbLeads !== null) {
+        if (sbLeads.length === 0) {
+          clearCachedLeadState();
+          setCrmLeads([]);
+          setSelectedCrmLead(null);
+          setCalledIds(new Set());
+          setStarredIds(new Set());
+          setLeadTemplateOverrides({});
+          setActiveBatchKey(null);
+          setShowAllLeads(false);
+        } else {
+          setCrmLeads((prev) => {
+            const map = new Map<string, CRMLead>();
+            prev.forEach((l) => map.set(l.id || l.contact, l));
+            sbLeads.forEach((l) => {
+              const k = l.id || l.contact;
+              map.set(k, { ...(map.get(k) || {}), ...l });
+            });
+            return Array.from(map.values());
           });
-          return Array.from(map.values());
-        });
+        }
       }
     } finally {
       setIsSyncing(false);

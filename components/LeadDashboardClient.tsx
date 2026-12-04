@@ -335,6 +335,33 @@ export default function LeadDashboardClient({
     crmLeads,
   ]);
 
+  const applySyncedSupabaseLeads = useCallback((sbLeads: CRMLead[] | null) => {
+    if (sbLeads === null) return;
+    if (sbLeads.length === 0) {
+      clearCachedLeadState();
+      setCrmLeads([]);
+      setLeads([]);
+      setScrapeStats(null);
+      setOpenedIds(new Set());
+      setCalledIds(new Set());
+      setStarredIds(new Set());
+      setLeadNicheOverrides({});
+      setLeadTemplateOverrides({});
+      setSelectedLead(null);
+      return;
+    }
+
+    setCrmLeads((prev) => {
+      const map = new Map<string, CRMLead>();
+      prev.forEach((l) => map.set(l.id || l.contact, l));
+      sbLeads.forEach((l) => {
+        const k = l.id || l.contact;
+        map.set(k, { ...(map.get(k) || {}), ...l });
+      });
+      return Array.from(map.values());
+    });
+  }, []);
+
   const hydrateSupabaseWorkspace = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     try {
@@ -347,19 +374,9 @@ export default function LeadDashboardClient({
         setDailyLimit(settingsRes.dailyLimit);
         setBatchSize(settingsRes.batchSize);
       }
-      if (sbLeads && sbLeads.length > 0) {
-        setCrmLeads((prev) => {
-          const map = new Map<string, CRMLead>();
-          prev.forEach((l) => map.set(l.id || l.contact, l));
-          sbLeads.forEach((l) => {
-            const k = l.id || l.contact;
-            map.set(k, { ...(map.get(k) || {}), ...l });
-          });
-          return Array.from(map.values());
-        });
-      }
+      applySyncedSupabaseLeads(sbLeads);
     } catch {}
-  }, []);
+  }, [applySyncedSupabaseLeads]);
 
   // Fetch initial Key Pool & subscribe to Supabase Auth session
   useEffect(() => {
@@ -997,17 +1014,7 @@ export default function LeadDashboardClient({
       }
       const sbLeads = await fetchLeadsFromSupabase();
       if (!sbLeads) throw new Error("Could not reach Supabase");
-      if (sbLeads.length > 0) {
-        setCrmLeads((prev) => {
-          const map = new Map<string, CRMLead>();
-          prev.forEach((l) => map.set(l.id || l.contact, l));
-          sbLeads.forEach((l) => {
-            const k = l.id || l.contact;
-            map.set(k, { ...(map.get(k) || {}), ...l });
-          });
-          return Array.from(map.values());
-        });
-      }
+      applySyncedSupabaseLeads(sbLeads);
       triggerSyncPulse();
       setSyncStatus(`Synced ${sbLeads.length} leads`);
     } catch (err) {

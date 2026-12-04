@@ -79,6 +79,7 @@ import {
   clearCachedLeadState,
   exportCSV,
   filterByStatus,
+  formatReviewCount,
   isClientBooted,
   markClientBooted,
   readCachedJson,
@@ -2120,10 +2121,23 @@ export default function LeadDashboardClient({
                         setTableFilter(e.target.value);
                         setCurrentPage(1);
                       }}
-                      placeholder="Search name or phone..."
-                      aria-label="Search leads by business name or phone"
-                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:text-xs"
+                      placeholder="Search #serial, name or phone..."
+                      aria-label="Search leads by serial number, business name or phone"
+                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-8 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:text-xs"
                     />
+                    {tableFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTableFilter("");
+                          setCurrentPage(1);
+                        }}
+                        aria-label="Clear search"
+                        className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-white hover:text-[#1D1E22]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
 
                   <button
@@ -2460,12 +2474,16 @@ export default function LeadDashboardClient({
                                       48h Due
                                     </span>
                                   )}
-                                  {typeof lead.rating === "number" && (
-                                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-600">
-                                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                                      {lead.rating.toFixed(1)}
-                                    </span>
-                                  )}
+                                  {typeof lead.rating === "number" && (() => {
+                                    const rev = formatReviewCount(lead.reviewsCount);
+                                    return (
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-amber-600">
+                                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                        {lead.rating.toFixed(1)}
+                                        {rev && <span className="text-slate-400">({rev})</span>}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
 
                                 <div className="mt-0.5 truncate text-[11px] text-slate-400">
@@ -2542,15 +2560,16 @@ export default function LeadDashboardClient({
                                 <button
                                   type="button"
                                   onClick={() => handleSendWhatsApp(lead, "desktop")}
-                                  className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition active:scale-95 sm:min-h-0 sm:text-[11px] ${
+                                  className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition active:scale-95 sm:min-h-0 sm:px-3.5 sm:text-[11px] ${
                                     isSent
                                       ? "bg-[#E9F7EF] text-[#14532D]"
                                       : "bg-[#1D1E22] text-white hover:bg-[#141518]"
                                   }`}
-                                  title="Open WhatsApp & sync"
+                                  title={isSent ? "Open WhatsApp again" : "Open WhatsApp & sync"}
+                                  aria-label={isSent ? "Sent via WhatsApp" : "Send WhatsApp message"}
                                 >
-                                  <ExternalLink className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-                                  {isSent ? "Sent" : "WA"}
+                                  <ExternalLink className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+                                  <span>{isSent ? "Sent" : "WhatsApp"}</span>
                                 </button>
 
                                 <button
@@ -2696,10 +2715,33 @@ export default function LeadDashboardClient({
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+                <div className="relative min-w-[180px] flex-1 sm:flex-none sm:w-48">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={crmSearch}
+                    onChange={(e) => setCrmSearch(e.target.value)}
+                    placeholder="Search pipeline..."
+                    aria-label="Search pipeline leads"
+                    className="min-h-[36px] w-full rounded-full bg-white py-1.5 pr-7 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none sm:min-h-0 sm:text-xs"
+                  />
+                  {crmSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCrmSearch("")}
+                      aria-label="Clear pipeline search"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-0.5 text-slate-400 hover:text-[#1D1E22]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+
                 <select
                   value={crmCityFilter}
                   onChange={(e) => setCrmCityFilter(e.target.value)}
+                  aria-label="Filter pipeline by city"
                   className="rounded-full bg-white px-3.5 py-1.5 text-base font-semibold text-[#1D1E22] outline-none sm:text-xs"
                 >
                   <option value="all">All Cities ({crmLeads.length})</option>

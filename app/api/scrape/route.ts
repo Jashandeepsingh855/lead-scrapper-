@@ -47,9 +47,53 @@ interface ApifyGoogleMapsPlace {
   address?: unknown;
   categoryName?: unknown;
   totalScore?: unknown;
+  rating?: unknown;
   reviewsCount?: unknown;
+  reviews_count?: unknown;
+  userRatingsTotal?: unknown;
+  user_ratings_total?: unknown;
+  totalReviews?: unknown;
+  reviewCount?: unknown;
   website?: unknown;
   url?: unknown;
+}
+
+function normalizeRating(raw: unknown): number | undefined {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw * 10) / 10 : undefined;
+  }
+  if (typeof raw === "string") {
+    const parsed = Number(raw.replace(/,/g, "").trim());
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 10) / 10 : undefined;
+  }
+  return undefined;
+}
+
+function normalizeReviewCount(place: ApifyGoogleMapsPlace): number | undefined {
+  const candidates = [
+    place.reviewsCount,
+    place.reviews_count,
+    place.userRatingsTotal,
+    place.user_ratings_total,
+    place.totalReviews,
+    place.reviewCount,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      const intVal = Math.trunc(raw);
+      return intVal >= 0 ? intVal : undefined;
+    }
+    if (typeof raw === "string") {
+      const cleaned = raw.replace(/[,\s]/g, "").trim();
+      if (!cleaned) continue;
+      const parsed = Number(cleaned);
+      if (Number.isFinite(parsed)) {
+        const intVal = Math.trunc(parsed);
+        return intVal >= 0 ? intVal : undefined;
+      }
+    }
+  }
+  return undefined;
 }
 
 function normalizePhoneForWhatsApp(rawPhone: string): string {
@@ -373,12 +417,8 @@ export async function POST(request: NextRequest) {
           typeof item.categoryName === "string"
             ? item.categoryName.trim()
             : undefined,
-        rating:
-          typeof item.totalScore === "number" ? item.totalScore : undefined,
-        reviewsCount:
-          typeof item.reviewsCount === "number"
-            ? item.reviewsCount
-            : undefined,
+        rating: normalizeRating(item.totalScore ?? item.rating),
+        reviewsCount: normalizeReviewCount(item),
         website:
           typeof item.website === "string" ? item.website.trim() : undefined,
         googleMapsUrl:

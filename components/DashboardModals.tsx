@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertCircle,
   Compass,
@@ -64,7 +64,33 @@ export function ScrapeModal({
   onOpenKeyModal,
   onOpenOfferSettings,
 }: ScrapeModalProps) {
+  const [maxResultsDraft, setMaxResultsDraft] = useState<string>(() =>
+    String(maxResults >= 1 && maxResults <= 500 ? maxResults : 20)
+  );
+  const [maxClampHint, setMaxClampHint] = useState<string | null>(null);
+
   if (!open) return null;
+
+  function commitMaxResultsDraft(raw: string): number {
+    const trimmed = raw.trim();
+    const parsed = parseInt(trimmed, 10);
+    if (!trimmed || Number.isNaN(parsed) || parsed < 1) {
+      setMaxResults(20);
+      setMaxResultsDraft("20");
+      setMaxClampHint(null);
+      return 20;
+    }
+    if (parsed > 500) {
+      setMaxResults(500);
+      setMaxResultsDraft("500");
+      setMaxClampHint("Maximum is 500 leads per scrape (clamped to 500).");
+      return 500;
+    }
+    setMaxResults(parsed);
+    setMaxResultsDraft(String(parsed));
+    setMaxClampHint(null);
+    return parsed;
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18191C]/60 p-4 backdrop-blur-[3px]">
@@ -98,7 +124,13 @@ export function ScrapeModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="mt-5 space-y-4">
+        <form
+          onSubmit={(e) => {
+            commitMaxResultsDraft(maxResultsDraft);
+            onSubmit(e);
+          }}
+          className="mt-5 space-y-4"
+        >
           {/* Search Query Input */}
           <div className="space-y-2">
             <label htmlFor="modalSearchQuery" className="block text-xs font-bold text-[#18191C]">
@@ -208,26 +240,47 @@ export function ScrapeModal({
 
               <input
                 id="modalMaxResults"
-                type="number"
-                min={1}
-                max={500}
-                value={maxResults || ""}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={maxResultsDraft}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  setMaxResults(Number.isNaN(val) ? 0 : Math.max(1, Math.min(val, 500)));
+                  const digits = e.target.value.replace(/[^0-9]/g, "");
+                  setMaxResultsDraft(digits);
+                  const parsed = parseInt(digits, 10);
+                  if (!digits) {
+                    setMaxResults(20);
+                    setMaxClampHint(null);
+                    return;
+                  }
+                  if (parsed > 500) {
+                    setMaxResults(500);
+                    setMaxClampHint("Max is 500 — will clamp to 500.");
+                  } else {
+                    setMaxResults(parsed);
+                    setMaxClampHint(null);
+                  }
                 }}
+                onBlur={() => commitMaxResultsDraft(maxResultsDraft)}
                 placeholder="20"
                 className="w-full rounded-2xl border border-[#DDD6FE] bg-white px-3.5 py-2.5 font-mono text-base font-extrabold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C]"
               />
+              {maxClampHint && (
+                <p className="text-[11px] font-semibold text-[#78350F]">{maxClampHint}</p>
+              )}
 
               <div className="flex items-center gap-1.5">
                 {PRESET_LIMITS.map((limit) => (
                   <button
                     key={limit}
                     type="button"
-                    onClick={() => setMaxResults(limit)}
+                    onClick={() => {
+                      setMaxResults(limit);
+                      setMaxResultsDraft(String(limit));
+                      setMaxClampHint(null);
+                    }}
                     className={`flex-1 cursor-pointer rounded-full py-1.5 font-mono text-[11px] font-bold transition ${
-                      maxResults === limit
+                      Number(maxResultsDraft) === limit
                         ? "bg-[#18191C] text-white shadow-xs"
                         : "bg-white/85 text-slate-600 hover:bg-white hover:text-[#18191C]"
                     }`}
@@ -418,10 +471,21 @@ export function KeyPoolModal({
           <strong>Auto-Failover:</strong> When a free Apify key hits its monthly credit limit or rate cap, LeadFlow automatically rotates to the next key in this pool without stopping your crawl.
         </div>
 
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-[#18191C]">Add Apify API Token</label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!isValidatingKey && keyInputText.trim()) {
+              onAddSingleKey();
+            }
+          }}
+          className="space-y-2"
+        >
+          <label htmlFor="apify-key-input" className="text-xs font-semibold text-[#18191C]">
+            Add Apify API Token
+          </label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
+              id="apify-key-input"
               type="text"
               value={keyInputText}
               onChange={(e) => setKeyInputText(e.target.value)}
@@ -429,18 +493,26 @@ export function KeyPoolModal({
               className="flex-1 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2 font-mono text-base text-[#18191C] outline-none focus:border-[#18191C] focus:bg-white sm:text-xs"
             />
             <button
-              type="button"
+              type="submit"
               disabled={isValidatingKey || !keyInputText.trim()}
-              onClick={onAddSingleKey}
-              className="rounded-full bg-[#18191C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2C32] disabled:opacity-40"
+              className="cursor-pointer rounded-full bg-[#18191C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2C32] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isValidatingKey ? "Checking..." : "Verify & Add"}
             </button>
           </div>
           {keyValidationStatus && (
-            <p className="text-xs font-medium text-emerald-700">{keyValidationStatus}</p>
+            <p
+              className={`text-xs font-medium ${
+                keyValidationStatus.toLowerCase().includes("invalid") ||
+                keyValidationStatus.toLowerCase().includes("failed")
+                  ? "text-rose-600"
+                  : "text-emerald-700"
+              }`}
+            >
+              {keyValidationStatus}
+            </p>
           )}
-        </div>
+        </form>
 
         <div className="space-y-2">
           <span className="text-xs font-semibold text-[#18191C]">

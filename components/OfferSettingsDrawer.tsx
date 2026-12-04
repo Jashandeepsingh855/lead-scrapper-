@@ -84,6 +84,9 @@ export default function OfferSettingsDrawer({
     "followup_48h"
   );
   const [nicheMsgKind, setNicheMsgKind] = useState<"pitch" | "cold">("pitch");
+  const [dailyLimitDraft, setDailyLimitDraft] = useState<string>(() => String(dailyLimit));
+  const [batchSizeDraft, setBatchSizeDraft] = useState<string>(() => String(batchSize));
+  const [resetDone, setResetDone] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -448,14 +451,26 @@ export default function OfferSettingsDrawer({
                 </label>
                 <input
                   id="offer-daily-limit"
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={dailyLimit}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={dailyLimitDraft}
                   onChange={(e) => {
-                    const next = Math.max(1, Number(e.target.value) || 20);
-                    onBatchSettingsChange(next, batchSize);
+                    const digits = e.target.value.replace(/[^0-9]/g, "");
+                    setDailyLimitDraft(digits);
+                    const parsed = parseInt(digits, 10);
+                    if (digits && Number.isFinite(parsed) && parsed >= 1) {
+                      onBatchSettingsChange(Math.min(200, parsed), batchSize);
+                    }
                   }}
+                  onBlur={() => {
+                    const parsed = parseInt(dailyLimitDraft, 10);
+                    const clamped =
+                      Number.isFinite(parsed) && parsed >= 1 ? Math.min(200, parsed) : 20;
+                    setDailyLimitDraft(String(clamped));
+                    onBatchSettingsChange(clamped, batchSize);
+                  }}
+                  placeholder="20"
                   className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
               </div>
@@ -469,14 +484,26 @@ export default function OfferSettingsDrawer({
                 </label>
                 <input
                   id="offer-batch-size"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={batchSize}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={batchSizeDraft}
                   onChange={(e) => {
-                    const next = Math.max(1, Number(e.target.value) || 5);
-                    onBatchSettingsChange(dailyLimit, next);
+                    const digits = e.target.value.replace(/[^0-9]/g, "");
+                    setBatchSizeDraft(digits);
+                    const parsed = parseInt(digits, 10);
+                    if (digits && Number.isFinite(parsed) && parsed >= 1) {
+                      onBatchSettingsChange(dailyLimit, Math.min(50, parsed));
+                    }
                   }}
+                  onBlur={() => {
+                    const parsed = parseInt(batchSizeDraft, 10);
+                    const clamped =
+                      Number.isFinite(parsed) && parsed >= 1 ? Math.min(50, parsed) : 5;
+                    setBatchSizeDraft(String(clamped));
+                    onBatchSettingsChange(dailyLimit, clamped);
+                  }}
+                  placeholder="5"
                   className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
               </div>
@@ -501,7 +528,8 @@ export default function OfferSettingsDrawer({
                   <input
                     type="number"
                     min={0}
-                    value={srv.price}
+                    value={srv.price === 0 ? "" : srv.price}
+                    placeholder="0"
                     onChange={(e) => handleQuotePriceChange(srv.id, e.target.value)}
                     className="w-16 font-mono text-base font-bold tabular-nums text-[#18191C] outline-none sm:text-xs"
                   />
@@ -520,10 +548,14 @@ export default function OfferSettingsDrawer({
             </span>
             <button
               type="button"
-              onClick={() => onChange(DEFAULT_OFFER_CONFIG)}
+              onClick={() => {
+                onChange(DEFAULT_OFFER_CONFIG);
+                setResetDone(true);
+                setTimeout(() => setResetDone(false), 2000);
+              }}
               className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#18191C]"
             >
-              <RotateCcw className="h-3 w-3" /> Reset defaults
+              <RotateCcw className="h-3 w-3" /> {resetDone ? "Defaults restored ✓" : "Reset defaults"}
             </button>
           </div>
 

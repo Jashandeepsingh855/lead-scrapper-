@@ -12,7 +12,7 @@ import {
   Star,
 } from "lucide-react";
 import type { CRMLead, CRMCheckField } from "@/lib/crm-types";
-import { countProgress } from "@/lib/crm";
+import { countProgress, formatReviewCount } from "@/lib/crm";
 import { upsertSingleLeadToSupabase } from "@/lib/supabase";
 import {
   buildTelUrl,
@@ -133,7 +133,7 @@ export default function CRMTable({
               ))}
               <th className="px-3 py-2.5 w-14 text-center">Stage</th>
               <th className="px-3 py-2.5 min-w-[160px]">Notes</th>
-              <th className="px-3 py-2.5 w-28 text-right">Outreach</th>
+              <th className="px-3 py-2.5 w-36 text-right">Outreach</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F1F3F5]">
@@ -191,12 +191,16 @@ export default function CRMTable({
                               )}
                             </button>
                           </span>
-                          {typeof lead._rating === "number" && (
-                            <span className="inline-flex items-center gap-0.5 font-mono text-amber-600">
-                              <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
-                              {lead._rating.toFixed(1)}
-                            </span>
-                          )}
+                          {typeof lead._rating === "number" && (() => {
+                            const rev = formatReviewCount(lead._reviewsCount);
+                            return (
+                              <span className="inline-flex items-center gap-0.5 whitespace-nowrap font-mono tabular-nums text-amber-600">
+                                <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                                {lead._rating.toFixed(1)}
+                                {rev && <span className="text-slate-400">({rev})</span>}
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -265,7 +269,7 @@ export default function CRMTable({
                         className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#18191C] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.97]"
                         title="Open in WhatsApp Desktop"
                       >
-                        <ExternalLink className="h-3 w-3" /> WA
+                        <ExternalLink className="h-3 w-3" /> WhatsApp
                       </button>
                       <button
                         type="button"
@@ -309,6 +313,16 @@ export default function CRMTable({
                     <span className="font-medium text-slate-700">{lead.city}</span>
                     {lead.niche && <span>· {lead.niche}</span>}
                     <span className="font-mono tabular-nums">{lead.contact}</span>
+                    {typeof lead._rating === "number" && (() => {
+                      const rev = formatReviewCount(lead._reviewsCount);
+                      return (
+                        <span className="inline-flex items-center gap-0.5 whitespace-nowrap font-mono font-semibold tabular-nums text-amber-600">
+                          <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                          {lead._rating.toFixed(1)}
+                          {rev && <span className="text-slate-400">({rev})</span>}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

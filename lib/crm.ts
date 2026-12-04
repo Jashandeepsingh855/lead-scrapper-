@@ -3,12 +3,41 @@ import type { ScrapedLead } from "./types";
 import { classifyNiche, getNicheMeta, type NicheCategory } from "./offers";
 import { extractLocationFromQuery } from "./vcf";
 
+/** Format a review count compactly for badges (e.g. 128 -> "128", 1240 -> "1.2k"), returning null for 0/empty/NaN */
+export function formatReviewCount(count?: number | null): string | null {
+  if (typeof count !== "number" || !Number.isFinite(count)) return null;
+  const intVal = Math.trunc(count);
+  if (intVal <= 0) return null;
+  if (intVal >= 1000) {
+    const compact =
+      intVal >= 10_000
+        ? Math.round(intVal / 1000).toString()
+        : (intVal / 1000).toFixed(1).replace(/\.0$/, "");
+    return `${compact}k`;
+  }
+  return String(intVal);
+}
+
+/** Fallback parser for older cached/Supabase records that stored review count inside notes */
+export function parseReviewCountFromNotes(notes?: string | null): number | undefined {
+  if (!notes) return undefined;
+  const match = notes.match(/★\s*[\d.]+\s*\(([\d,]+)\s*reviews?\)/i);
+  if (!match) return undefined;
+  const parsed = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+  return Math.trunc(parsed);
+}
+
 /** Build comprehensive notes string with address, rating, website */
 export function buildLeadNotes(lead: ScrapedLead): string {
   const parts: string[] = [];
   if (lead.address) parts.push(`Address: ${lead.address}`);
-  if (typeof lead.rating === "number") {
-    parts.push(`★ ${lead.rating}${lead.reviewsCount ? ` (${lead.reviewsCount} reviews)` : ""}`);
+  if (typeof lead.rating === "number" && Number.isFinite(lead.rating)) {
+    const rev =
+      typeof lead.reviewsCount === "number" && Number.isFinite(lead.reviewsCount) && lead.reviewsCount > 0
+        ? ` (${Math.trunc(lead.reviewsCount)} reviews)`
+        : "";
+    parts.push(`★ ${lead.rating}${rev}`);
   }
   if (lead.website) parts.push(`Web: ${lead.website}`);
   if (lead.googleMapsUrl) parts.push(`Maps: ${lead.googleMapsUrl}`);
@@ -54,6 +83,10 @@ export function scrapedToCRM(
 /** Convert a stored Supabase CRMLead back to ScrapedLead for shared drawers & outreach helpers */
 export function crmToScrapedLead(crm: CRMLead): ScrapedLead {
   const digits = (crm._whatsappPhone || crm.contact || "").replace(/\D/g, "");
+  const rawReviews =
+    typeof crm._reviewsCount === "number" && Number.isFinite(crm._reviewsCount)
+      ? Math.trunc(crm._reviewsCount)
+      : parseReviewCountFromNotes(crm.notes);
   return {
     id: crm.id,
     title: crm.business_name,
@@ -62,7 +95,7 @@ export function crmToScrapedLead(crm: CRMLead): ScrapedLead {
     address: crm._address,
     category: crm._category || crm.niche,
     rating: crm._rating,
-    reviewsCount: crm._reviewsCount,
+    reviewsCount: typeof rawReviews === "number" && rawReviews >= 0 ? rawReviews : undefined,
     website: crm._website,
     googleMapsUrl: crm._googleMapsUrl,
   };

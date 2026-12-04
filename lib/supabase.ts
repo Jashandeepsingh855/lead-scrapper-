@@ -1,7 +1,7 @@
 import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
 import { createClient, isSupabaseConfigured } from "./supabase/client";
 import type { CRMLead } from "./crm-types";
-import { exportCSV } from "./crm";
+import { exportCSV, parseReviewCountFromNotes } from "./crm";
 import {
   DEFAULT_OFFER_CONFIG,
   DEFAULT_QUOTE_SERVICES,
@@ -187,6 +187,14 @@ function rowToCRMLead(row: SupabaseLeadRow): CRMLead {
       : Number(row.quote_amount || 0);
   const ratingNum =
     row.rating !== null && row.rating !== undefined ? Number(row.rating) : undefined;
+  const parsedRowReviews =
+    row.reviews_count !== null && row.reviews_count !== undefined
+      ? Number(row.reviews_count)
+      : undefined;
+  const reviewsCount =
+    typeof parsedRowReviews === "number" && Number.isFinite(parsedRowReviews) && parsedRowReviews >= 0
+      ? Math.trunc(parsedRowReviews)
+      : parseReviewCountFromNotes(row.notes);
 
   return {
     id: row.id,
@@ -208,7 +216,7 @@ function rowToCRMLead(row: SupabaseLeadRow): CRMLead {
     _whatsappPhone: row.contact,
     _googleMapsUrl: row.google_maps_url || undefined,
     _rating: Number.isFinite(ratingNum) ? ratingNum : undefined,
-    _reviewsCount: typeof row.reviews_count === "number" ? row.reviews_count : undefined,
+    _reviewsCount: reviewsCount,
     _website: row.website || undefined,
     _address: row.address || undefined,
   };
@@ -216,17 +224,22 @@ function rowToCRMLead(row: SupabaseLeadRow): CRMLead {
 
 function crmLeadToSupabasePayload(
   lead: CRMLead,
-  userId?: string
+  options?: { userId?: string; includeReviewsCount?: boolean }
 ): Record<string, unknown> {
   const contact = normalizePhoneKey(lead.contact || lead._whatsappPhone || "") || lead.contact;
   const quoteAmount =
     typeof lead.quote_amount === "number" && lead.quote_amount > 0
       ? lead.quote_amount
       : parseQuoteAmountFromNotes(lead.notes);
+  const includeReviews = options?.includeReviewsCount !== false;
+  const cleanReviews =
+    typeof lead._reviewsCount === "number" && Number.isFinite(lead._reviewsCount)
+      ? Math.max(0, Math.trunc(lead._reviewsCount))
+      : null;
 
   return {
     id: lead.id,
-    ...(userId ? { user_id: userId } : {}),
+    ...(options?.userId ? { user_id: options.userId } : {}),
     business_name: lead.business_name,
     city: lead.city || "",
     niche: lead.niche || "Other Businesses",
@@ -241,7 +254,7 @@ function crmLeadToSupabasePayload(
     notes: lead.notes || "",
     msg_sent_at: lead.msg_sent_at || null,
     rating: typeof lead._rating === "number" ? lead._rating : null,
-    reviews_count: typeof lead._reviewsCount === "number" ? lead._reviewsCount : null,
+    ...(includeReviews ? { reviews_count: cleanReviews } : {}),
     website: lead._website || null,
     address: lead._address || null,
     google_maps_url: lead._googleMapsUrl || null,
@@ -249,6 +262,7 @@ function crmLeadToSupabasePayload(
 }
 
 let leadsHasUserIdColumn: boolean | null = null;
+let leadsHasReviewsCountColumn: boolean | null = null;
 let settingsHasUserIdColumn: boolean | null = null;
 
 function isSchemaColumnOrConflictError(
@@ -262,8 +276,24 @@ function isSchemaColumnOrConflictError(
     code === "PGRST204" ||
     code === "42P10" ||
     msg.includes("user_id") ||
+    msg.includes("reviews_count") ||
     msg.includes("on conflict")
   );
+}
+
+function stripUnsupportedColumnsFromError(
+  err: { message?: string; code?: string; details?: string } | null | undefined
+): void {
+  const msg = `${err?.message || ""} ${err?.details || ""}`.toLowerCase();
+  if (msg.includes("reviews_count")) {
+    leadsHasReviewsCountColumn = false;
+  }
+  if (msg.includes("user_id") || msg.includes("on conflict")) {
+    leadsHasUserIdColumn = false;
+  }
+  if (!msg.includes("reviews_count") && !msg.includes("user_id") && !msg.includes("on conflict")) {
+    leadsHasUserIdColumn = false;
+  }
 }
 
 async function detectLeadsHasUserId(): Promise<boolean> {
@@ -346,7 +376,10 @@ export async function upsertLeadsToSupabase(
 
   const useUserScope = await detectLeadsHasUserId();
   const normalizedPayloads = leads.map((l) =>
-    crmLeadToSupabasePayload(l, useUserScope ? user.id : undefined)
+    crmLeadToSupabasePayload(l, {
+      userId: useUserScope ? user.id : undefined,
+      includeReviewsCount: leadsHasReviewsCountColumn !== false,
+    })
   );
   const contacts = normalizedPayloads
     .map((p) => String(p.contact || ""))
@@ -380,21 +413,40 @@ export async function upsertLeadsToSupabase(
   });
 
   if (insertError) {
-    if (useUserScope && isSchemaColumnOrConflictError(insertError)) {
-      leadsHasUserIdColumn = false;
-      const legacyInsert = toInsert.map((row) => {
+    if (isSchemaColumnOrConflictError(insertError)) {
+      stripUnsupportedColumnsFromError(insertError);
+      const retryInsert = toInsert.map((row) => {
         const copy = { ...row };
-        delete copy.user_id;
+        if (leadsHasUserIdColumn === false) delete copy.user_id;
+        if (leadsHasReviewsCountColumn === false) delete copy.reviews_count;
         return copy;
       });
-      const retry = await supabase
-        .from("leads")
-        .upsert(legacyInsert, { onConflict: "contact", ignoreDuplicates: true });
+      const retryScope = leadsHasUserIdColumn !== false && useUserScope;
+      const retry = await supabase.from("leads").upsert(retryInsert, {
+        onConflict: retryScope ? "user_id,contact" : "contact",
+        ignoreDuplicates: true,
+      });
       if (retry.error) {
+        if (isSchemaColumnOrConflictError(retry.error)) {
+          stripUnsupportedColumnsFromError(retry.error);
+          const secondRetry = retryInsert.map((row) => {
+            const copy = { ...row };
+            if (leadsHasUserIdColumn === false) delete copy.user_id;
+            if (leadsHasReviewsCountColumn === false) delete copy.reviews_count;
+            return copy;
+          });
+          const res2 = await supabase.from("leads").upsert(secondRetry, {
+            onConflict: "contact",
+            ignoreDuplicates: true,
+          });
+          if (res2.error) return { inserted: 0, skipped, error: res2.error.message };
+          invalidateLeadsMemoryCache();
+          return { inserted: secondRetry.length, skipped };
+        }
         return { inserted: 0, skipped, error: retry.error.message };
       }
       invalidateLeadsMemoryCache();
-      return { inserted: legacyInsert.length, skipped };
+      return { inserted: retryInsert.length, skipped };
     }
     return { inserted: 0, skipped, error: insertError.message };
   }
@@ -412,19 +464,40 @@ export async function upsertSingleLeadToSupabase(
   if (!user) return { ok: false, error: "Sign in required" };
 
   const useUserScope = await detectLeadsHasUserId();
-  const payload = crmLeadToSupabasePayload(lead, useUserScope ? user.id : undefined);
+  const payload = crmLeadToSupabasePayload(lead, {
+    userId: useUserScope ? user.id : undefined,
+    includeReviewsCount: leadsHasReviewsCountColumn !== false,
+  });
   const { error } = await supabase
     .from("leads")
     .upsert(payload, { onConflict: useUserScope ? "user_id,contact" : "contact" });
 
   if (error) {
-    if (useUserScope && isSchemaColumnOrConflictError(error)) {
-      leadsHasUserIdColumn = false;
-      const legacyPayload = crmLeadToSupabasePayload(lead);
-      const retry = await supabase
-        .from("leads")
-        .upsert(legacyPayload, { onConflict: "contact" });
-      if (retry.error) return { ok: false, error: retry.error.message };
+    if (isSchemaColumnOrConflictError(error)) {
+      stripUnsupportedColumnsFromError(error);
+      const retryScope = leadsHasUserIdColumn !== false && useUserScope;
+      const legacyPayload = crmLeadToSupabasePayload(lead, {
+        userId: retryScope ? user.id : undefined,
+        includeReviewsCount: leadsHasReviewsCountColumn !== false,
+      });
+      const retry = await supabase.from("leads").upsert(legacyPayload, {
+        onConflict: retryScope ? "user_id,contact" : "contact",
+      });
+      if (retry.error) {
+        if (isSchemaColumnOrConflictError(retry.error)) {
+          stripUnsupportedColumnsFromError(retry.error);
+          const fallbackPayload = crmLeadToSupabasePayload(lead, {
+            includeReviewsCount: false,
+          });
+          const res2 = await supabase
+            .from("leads")
+            .upsert(fallbackPayload, { onConflict: "contact" });
+          if (res2.error) return { ok: false, error: res2.error.message };
+          invalidateLeadsMemoryCache();
+          return { ok: true };
+        }
+        return { ok: false, error: retry.error.message };
+      }
       invalidateLeadsMemoryCache();
       return { ok: true };
     }

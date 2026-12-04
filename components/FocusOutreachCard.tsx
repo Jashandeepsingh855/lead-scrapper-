@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ScrapedLead } from "@/lib/types";
 import type { CRMLead } from "@/lib/crm-types";
+import { formatReviewCount } from "@/lib/crm";
 import {
   buildLeadDemoLink,
   getNicheMeta,
@@ -125,6 +126,7 @@ export default function FocusOutreachCard({
     ? buildWhatsAppUniversalUrl(phoneInfo.waDigits || lead.whatsappPhone || lead.phone, activePitch)
     : "";
   const telUrl = lead ? buildTelUrl(lead.phone, lead.whatsappPhone) : "tel:";
+  const formattedReviews = lead ? formatReviewCount(lead.reviewsCount) : null;
 
   const outreachSignal =
     niche === "hospitality" && resolved.presetId !== "smart_qr"
@@ -306,10 +308,12 @@ export default function FocusOutreachCard({
               <span className="font-semibold text-[#1D1E22]">{city || "Local"}</span>
               {lead.category && <span>· {lead.category}</span>}
               {typeof lead.rating === "number" && (
-                <span className="inline-flex items-center gap-0.5 font-mono font-semibold text-amber-600">
+                <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono font-semibold tabular-nums text-amber-600">
                   <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                   {lead.rating.toFixed(1)}
-                  {typeof lead.reviewsCount === "number" ? ` (${lead.reviewsCount})` : ""}
+                  {formattedReviews ? (
+                    <span className="text-slate-400">({formattedReviews})</span>
+                  ) : null}
                 </span>
               )}
             </div>

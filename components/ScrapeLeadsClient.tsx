@@ -35,6 +35,7 @@ import {
   clearCachedLeadState,
   crmToScrapedLead,
   deriveScrapeBatches,
+  formatReviewCount,
   isClientBooted,
   markClientBooted,
   readCachedJson,
@@ -128,7 +129,8 @@ export default function ScrapeLeadsClient({
   const [nichePreset, setNichePreset] = useState<NicheFilter>("all");
   const [queryText, setQueryText] = useState("");
   const [cityInput, setCityInput] = useState("");
-  const [maxResults, setMaxResults] = useState<number>(20);
+  const [maxResultsDraft, setMaxResultsDraft] = useState<string>("20");
+  const [maxClampHint, setMaxClampHint] = useState<string | null>(null);
   const [isScraping, setIsScraping] = useState(false);
   const [scrapeError, setScrapeError] = useState<string | null>(null);
   const [scrapeNotice, setScrapeNotice] = useState<string | null>(null);
@@ -202,13 +204,13 @@ export default function ScrapeLeadsClient({
   const [isMounted, setIsMounted] = useState(() => isClientBooted());
   const [nowMs, setNowMs] = useState(() => (isClientBooted() ? Date.now() : 0));
 
-  const hydrateFromSupabase = useCallback(async () => {
+  const hydrateFromSupabase = useCallback(async (force = false) => {
     if (!isSupabaseConfigured) return;
     setIsSyncing(true);
     try {
       const [settingsRes, sbLeads] = await Promise.all([
         loadAgencySettingsFromSupabase(),
-        fetchLeadsFromSupabase(),
+        fetchLeadsFromSupabase(force ? { force: true } : undefined),
       ]);
       if (settingsRes) {
         setOfferConfig(settingsRes.config);
@@ -236,6 +238,11 @@ export default function ScrapeLeadsClient({
             return Array.from(map.values());
           });
         }
+        if (force) {
+          flashSync(`Synced ${sbLeads.length} leads`);
+        }
+      } else if (force) {
+        setScrapeError("Could not reach Supabase right now. Check connection and try again.");
       }
     } finally {
       setIsSyncing(false);
@@ -458,8 +465,27 @@ export default function ScrapeLeadsClient({
     );
   }
 
+  function commitMaxResultsDraft(raw: string): number {
+    const trimmed = raw.trim();
+    const parsed = parseInt(trimmed, 10);
+    if (!trimmed || Number.isNaN(parsed) || parsed < 1) {
+      setMaxResultsDraft("20");
+      setMaxClampHint(null);
+      return 20;
+    }
+    if (parsed > 500) {
+      setMaxResultsDraft("500");
+      setMaxClampHint("Maximum limit is 500 leads (clamped to 500).");
+      return 500;
+    }
+    setMaxResultsDraft(String(parsed));
+    setMaxClampHint(null);
+    return parsed;
+  }
+
   async function handleRunScraper(e: React.FormEvent) {
     e.preventDefault();
+    const resolvedMax = commitMaxResultsDraft(maxResultsDraft);
     const rawQuery = queryText.trim();
     const rawCity = cityInput.trim();
     const combinedQuery =
@@ -482,7 +508,7 @@ export default function ScrapeLeadsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           searchQuery: combinedQuery,
-          maxResults: Number.isFinite(maxResults) && maxResults > 0 ? maxResults : 20,
+          maxResults: resolvedMax,
           customApiTokens: customKeys.length > 0 ? customKeys : undefined,
         }),
       });
@@ -1076,9 +1102,9 @@ export default function ScrapeLeadsClient({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={hydrateFromSupabase}
+                onClick={() => void hydrateFromSupabase(true)}
                 disabled={isSyncing}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3.5 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3.5 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
                 <span>{syncBadgeText || (isSyncing ? "Syncing..." : "Refresh Supabase")}</span>
@@ -1210,15 +1236,31 @@ export default function ScrapeLeadsClient({
                     </label>
                     <input
                       id="scrape-limit"
-                      type="number"
-                      min={1}
-                      max={500}
-                      value={maxResults}
-                      onChange={(e) =>
-                        setMaxResults(Math.min(500, Math.max(1, Number(e.target.value) || 20)))
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={maxResultsDraft}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/[^0-9]/g, "");
+                        setMaxResultsDraft(digits);
+                        const parsed = parseInt(digits, 10);
+                        if (!digits) {
+                          setMaxClampHint(null);
+                          return;
+                        }
+                        if (parsed > 500) {
+                          setMaxClampHint("Max is 500 — will clamp to 500.");
+                        } else {
+                          setMaxClampHint(null);
+                        }
+                      }}
+                      onBlur={() => commitMaxResultsDraft(maxResultsDraft)}
+                      placeholder="20"
                       className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
+                    {maxClampHint && (
+                      <p className="text-[11px] font-semibold text-[#78350F]">{maxClampHint}</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1229,9 +1271,12 @@ export default function ScrapeLeadsClient({
                     <button
                       key={num}
                       type="button"
-                      onClick={() => setMaxResults(num)}
+                      onClick={() => {
+                        setMaxResultsDraft(String(num));
+                        setMaxClampHint(null);
+                      }}
                       className={`cursor-pointer rounded-full px-2.5 py-1 font-mono text-[11px] font-bold transition ${
-                        maxResults === num
+                        Number(maxResultsDraft) === num
                           ? "bg-[#1D1E22] text-white"
                           : "bg-white text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
                       }`}
@@ -1509,15 +1554,26 @@ export default function ScrapeLeadsClient({
 
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
                 <div className="flex w-full items-center gap-2 sm:w-auto">
-                  <div className="relative min-w-0 flex-1 sm:w-48 sm:flex-none">
+                  <div className="relative min-w-0 flex-1 sm:w-52 sm:flex-none">
                     <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       value={searchFilter}
                       onChange={(e) => setSearchFilter(e.target.value)}
-                      placeholder="Search leads..."
-                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:text-xs"
+                      placeholder="Search #serial, name, phone..."
+                      aria-label="Search leads by serial number, business name, city, or phone"
+                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-8 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:text-xs"
                     />
+                    {searchFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchFilter("")}
+                        aria-label="Clear search"
+                        className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-white hover:text-[#1D1E22]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1665,12 +1721,16 @@ export default function ScrapeLeadsClient({
                                 Needs Review QR
                               </span>
                             )}
-                            {typeof scraped.rating === "number" && (
-                              <span className="inline-flex items-center gap-0.5 font-mono text-[11px] font-semibold text-amber-600">
-                                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                                {scraped.rating.toFixed(1)}
-                              </span>
-                            )}
+                            {typeof scraped.rating === "number" && (() => {
+                              const rev = formatReviewCount(scraped.reviewsCount);
+                              return (
+                                <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-amber-600">
+                                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                  {scraped.rating.toFixed(1)}
+                                  {rev && <span className="text-slate-400">({rev})</span>}
+                                </span>
+                              );
+                            })()}
                           </div>
                           <p className="mt-0.5 truncate text-[11px] text-slate-400">
                             {override
@@ -1745,14 +1805,16 @@ export default function ScrapeLeadsClient({
                             <button
                               type="button"
                               onClick={() => handleSendWhatsApp(scraped, "desktop")}
-                              className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition sm:min-h-0 sm:text-[11px] ${
+                              className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition active:scale-95 sm:min-h-0 sm:px-3.5 sm:text-[11px] ${
                                 crm.msg_sent
                                   ? "bg-[#E9F7EF] text-[#14532D]"
                                   : "bg-[#1D1E22] text-white hover:bg-[#141518]"
                               }`}
+                              title={crm.msg_sent ? "Open WhatsApp again" : "Open WhatsApp & mark Sent"}
+                              aria-label={crm.msg_sent ? "Sent via WhatsApp" : "Send WhatsApp message"}
                             >
-                              <ExternalLink className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-                              {crm.msg_sent ? "Sent" : "WA Cold"}
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+                              <span>{crm.msg_sent ? "Sent" : "WhatsApp"}</span>
                             </button>
 
                             <button

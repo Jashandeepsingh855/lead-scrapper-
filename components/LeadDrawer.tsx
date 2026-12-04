@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import type { ScrapedLead } from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
+import { formatReviewCount } from "@/lib/crm";
 import {
   buildTelUrl,
   buildWhatsAppWebUrl,
@@ -395,15 +396,16 @@ export default function LeadDrawer({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {typeof lead.rating === "number" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-[#18191C]">
-                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                  {lead.rating.toFixed(1)}
-                  {typeof lead.reviewsCount === "number" && (
-                    <span className="text-slate-400">({lead.reviewsCount})</span>
-                  )}
-                </span>
-              )}
+              {typeof lead.rating === "number" && (() => {
+                const rev = formatReviewCount(lead.reviewsCount);
+                return (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-[#18191C]">
+                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                    {lead.rating.toFixed(1)}
+                    {rev && <span className="text-slate-400">({rev})</span>}
+                  </span>
+                );
+              })()}
               {lead.googleMapsUrl && (
                 <a
                   href={lead.googleMapsUrl}

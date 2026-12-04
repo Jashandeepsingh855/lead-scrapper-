@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { getSupabaseConfig } from "./client";
 
@@ -61,4 +62,23 @@ export async function requireAuthenticatedUser(): Promise<{
   }
 
   return { user, errorResponse: null };
+}
+
+/** Verify authenticated Supabase session inside Server Components; redirects immediately to /login */
+export async function requirePageUser(): Promise<User> {
+  const supabase = await createServerSupabaseClient();
+  if (!supabase) {
+    redirect("/login");
+  }
+
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
+    redirect("/login");
+  }
+
+  return user;
 }

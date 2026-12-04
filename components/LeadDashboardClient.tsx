@@ -96,6 +96,7 @@ import {
   type SupabaseAuthUser,
 } from "@/lib/supabase";
 import CRMTable from "@/components/CRMTable";
+import FocusOutreachCard from "@/components/FocusOutreachCard";
 import LeadDrawer from "@/components/LeadDrawer";
 import OfferSettingsDrawer from "@/components/OfferSettingsDrawer";
 import {
@@ -199,6 +200,15 @@ export default function LeadDashboardClient({
   const [sortByOpportunity, setSortByOpportunity] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const LEADS_PER_PAGE = 10;
+  const [queueViewMode, setQueueViewMode] = useState<"focus" | "list">("list");
+  const [focusSkippedIds, setFocusSkippedIds] = useState<Set<string>>(new Set());
+  const [focusUndoStack, setFocusUndoStack] = useState<
+    Array<
+      | { type: "skip"; leadId: string }
+      | { type: "sent"; leadId: string; prevCrm?: CRMLead; prevOpened: boolean }
+    >
+  >([]);
+  const [focusCopiedId, setFocusCopiedId] = useState<string | null>(null);
   const [scrapeToast, setScrapeToast] = useState<string | null>(null);
   const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
   const [calledIds, setCalledIds] = useState<Set<string>>(new Set());
@@ -227,6 +237,9 @@ export default function LeadDashboardClient({
     const id = requestAnimationFrame(() => {
       setIsMounted(true);
       setNowMs(Date.now());
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setQueueViewMode("focus");
+      }
       try {
         const savedPitch = localStorage.getItem("leadflow_pitch_template");
         if (
@@ -652,6 +665,7 @@ export default function LeadDashboardClient({
     return {
       total,
       msgSent,
+      sentToday,
       replied,
       demoOrDelivered,
       timeframeSent,
@@ -662,6 +676,76 @@ export default function LeadDashboardClient({
       convRate: total > 0 ? Math.round((demoOrDelivered / total) * 100) : 0,
     };
   }, [leads, crmLeads, openedIds, timeframe, maxResults, getCrmForLead, nowMs]);
+
+  // Focus Mode Queue: active filters (City, Niche, Search, Opportunity) scoped to Pending leads
+  const focusScopeList = useMemo(() => {
+    const q = tableFilter.trim().toLowerCase();
+    const list = leads
+      .map((lead, index) => ({
+        lead,
+        index,
+        niche: getLeadNiche(lead),
+        opportunity: computeOpportunity(lead),
+      }))
+      .filter(({ lead, index, niche }) => {
+        if (nicheFilter !== "all" && niche !== nicheFilter) return false;
+        if (
+          overviewCityFilter !== "all" &&
+          getLeadCity(lead).toLowerCase() !== overviewCityFilter.toLowerCase()
+        ) {
+          return false;
+        }
+        const crm = getCrmForLead(lead);
+        if (overviewFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
+        if (overviewFilter === "starred" && !starredIds.has(lead.id)) return false;
+        if (!q) return true;
+        const serial = buildSequentialContactName(lead.title, effectiveLocation, index + 1).toLowerCase();
+        return (
+          serial.includes(q) ||
+          lead.title.toLowerCase().includes(q) ||
+          lead.phone.toLowerCase().includes(q) ||
+          (lead.address?.toLowerCase().includes(q) ?? false) ||
+          (lead.category?.toLowerCase().includes(q) ?? false) ||
+          getNicheMeta(niche).label.toLowerCase().includes(q)
+        );
+      });
+
+    if (sortByOpportunity) {
+      return [...list].sort((a, b) => b.opportunity.score - a.opportunity.score);
+    }
+    return list;
+  }, [
+    leads,
+    tableFilter,
+    overviewCityFilter,
+    overviewFilter,
+    nicheFilter,
+    sortByOpportunity,
+    starredIds,
+    effectiveLocation,
+    nowMs,
+    getCrmForLead,
+    getLeadCity,
+    getLeadNiche,
+  ]);
+
+  const focusPendingAll = useMemo(
+    () =>
+      focusScopeList.filter(({ lead }) => {
+        const crm = getCrmForLead(lead);
+        return !(crm?.msg_sent || openedIds.has(lead.id));
+      }),
+    [focusScopeList, getCrmForLead, openedIds]
+  );
+
+  const focusQueueLeads = useMemo(
+    () => focusPendingAll.filter(({ lead }) => !focusSkippedIds.has(lead.id)),
+    [focusPendingAll, focusSkippedIds]
+  );
+
+  const focusSkippedCount = focusPendingAll.length - focusQueueLeads.length;
+  const focusCompletedInScope = focusScopeList.length - focusPendingAll.length;
+  const focusCurrent = focusQueueLeads[0] ?? null;
 
   // Next Batch of unsent leads (respecting configurable batchSize)
   const nextBatchLeads = useMemo(() => {
@@ -912,6 +996,96 @@ export default function LeadDashboardClient({
       if (sb.ok) triggerSyncPulse();
     });
     window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function handleFocusSkip(lead: ScrapedLead) {
+    setFocusSkippedIds((prev) => new Set([...prev, lead.id]));
+    setFocusUndoStack((prev) => [...prev.slice(-19), { type: "skip", leadId: lead.id }]);
+  }
+
+  function handleFocusCopyPitch(lead: ScrapedLead, pitchText: string) {
+    navigator.clipboard?.writeText(pitchText).catch(() => {});
+    setFocusCopiedId(lead.id);
+    setTimeout(() => setFocusCopiedId((p) => (p === lead.id ? null : p)), 1600);
+  }
+
+  function handleFocusSendWhatsApp(lead: ScrapedLead, pitchText: string, waUrl: string) {
+    const existing = getCrmForLead(lead);
+    const prevOpened = openedIds.has(lead.id);
+    setFocusUndoStack((prev) => [
+      ...prev.slice(-19),
+      { type: "sent", leadId: lead.id, prevCrm: existing ? { ...existing } : undefined, prevOpened },
+    ]);
+
+    const niche = getLeadNiche(lead);
+    const nicheLabel = getNicheMeta(niche).label;
+    const override = leadTemplateOverrides[lead.id];
+    const resolved = resolveLeadOutreach(niche, offerConfig, "cold", override);
+    const now = new Date().toISOString();
+    const baseNotes = existing?.notes || buildLeadNotes(lead);
+    const updatedNotes = upsertNoteTag(baseNotes, "Offer", resolved.offerLabel);
+
+    setOpenedIds((prev) => new Set([...prev, lead.id]));
+    const record: CRMLead = {
+      ...(existing || scrapedToCRM(lead, searchQuery)),
+      business_name: lead.title,
+      city: getLeadCity(lead) || effectiveLocation || existing?.city || "Local",
+      niche: nicheLabel,
+      contact: lead.whatsappPhone || lead.phone,
+      msg_sent: true,
+      notes: updatedNotes,
+      msg_sent_at: now,
+      last_updated: now,
+    };
+
+    handleUpdateCRMLead(lead.id, record, lead);
+    upsertSingleLeadToSupabase(record).then((sb) => {
+      if (sb.ok) triggerSyncPulse();
+    });
+
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+  }
+
+  function handleFocusUndo() {
+    const last = focusUndoStack[focusUndoStack.length - 1];
+    if (!last) return;
+    setFocusUndoStack((prev) => prev.slice(0, -1));
+
+    if (last.type === "skip") {
+      setFocusSkippedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(last.leadId);
+        return next;
+      });
+      return;
+    }
+
+    const lead = leads.find((l) => l.id === last.leadId);
+    const existing = last.prevCrm || (lead ? getCrmForLead(lead) : undefined);
+    setOpenedIds((prev) => {
+      const next = new Set(prev);
+      if (last.prevOpened) next.add(last.leadId);
+      else next.delete(last.leadId);
+      return next;
+    });
+
+    const revertedPatch: Partial<CRMLead> = {
+      msg_sent: false,
+      msg_sent_at: "",
+      ...(last.prevCrm ? { notes: last.prevCrm.notes } : {}),
+    };
+    handleUpdateCRMLead(last.leadId, revertedPatch, lead);
+
+    if (existing || lead) {
+      const fullRecord: CRMLead = {
+        ...(existing || scrapedToCRM(lead!, searchQuery)),
+        ...revertedPatch,
+        last_updated: new Date().toISOString(),
+      };
+      upsertSingleLeadToSupabase(fullRecord).then((sb) => {
+        if (sb.ok) triggerSyncPulse();
+      });
+    }
   }
 
   async function handleRunScraper(e: React.FormEvent) {
@@ -1801,25 +1975,61 @@ export default function LeadDashboardClient({
                 </button>
               </div>
 
-              {/* MAIN PAGINATED OUTREACH ACTION LIST */}
+              {/* MAIN OUTREACH ACTION QUEUE (FOCUS MODE / LIST VIEW) */}
               <section className="space-y-2.5 pt-0.5 sm:space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-baseline gap-2">
                     <h2 className="text-base font-bold tracking-tight text-[#1D1E22]">
                       Outreach Queue
                     </h2>
                     <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
-                      {filteredLeads.length}
+                      {queueViewMode === "focus" ? `${focusQueueLeads.length} pending` : filteredLeads.length}
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setNavView("pipeline")}
-                    className="cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6] sm:text-xs"
-                  >
-                    Full Pipeline →
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {/* Focus Mode | List View Segmented Switcher */}
+                    <div
+                      role="tablist"
+                      aria-label="Queue display mode"
+                      className="inline-flex rounded-full bg-[#F3F4F6] p-0.5 text-[11px] font-bold"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={queueViewMode === "focus"}
+                        onClick={() => setQueueViewMode("focus")}
+                        className={`cursor-pointer rounded-full px-3 py-1 transition ${
+                          queueViewMode === "focus"
+                            ? "bg-[#1D1E22] text-white"
+                            : "text-slate-600 hover:text-[#1D1E22]"
+                        }`}
+                      >
+                        Focus Mode
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={queueViewMode === "list"}
+                        onClick={() => setQueueViewMode("list")}
+                        className={`cursor-pointer rounded-full px-3 py-1 transition ${
+                          queueViewMode === "list"
+                            ? "bg-[#1D1E22] text-white"
+                            : "text-slate-600 hover:text-[#1D1E22]"
+                        }`}
+                      >
+                        List View
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setNavView("pipeline")}
+                      className="hidden cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6] sm:inline-flex"
+                    >
+                      Full Pipeline →
+                    </button>
+                  </div>
                 </div>
 
                 {/* Compact Search + Single Collapsible Filters Trigger */}
@@ -2009,6 +2219,51 @@ export default function LeadDashboardClient({
                       Tap <span className="font-semibold text-[#1D1E22]">+ Scrape</span> in the top bar to pull local business contacts into your outreach queue.
                     </p>
                   </div>
+                ) : queueViewMode === "focus" ? (
+                  <FocusOutreachCard
+                    lead={focusCurrent?.lead ?? null}
+                    niche={focusCurrent?.niche ?? "other"}
+                    city={
+                      focusCurrent
+                        ? getLeadCity(focusCurrent.lead) || effectiveLocation || "Local"
+                        : effectiveLocation || "Local"
+                    }
+                    crm={focusCurrent ? getCrmForLead(focusCurrent.lead) : undefined}
+                    offerConfig={offerConfig}
+                    templateOverride={
+                      focusCurrent ? leadTemplateOverrides[focusCurrent.lead.id] : undefined
+                    }
+                    pendingTotal={focusQueueLeads.length}
+                    completedInScope={focusCompletedInScope}
+                    scopeTotal={focusScopeList.length}
+                    skippedCount={focusSkippedCount}
+                    sentToday={bentoMetrics.sentToday}
+                    copiedToast={
+                      focusCurrent ? focusCopiedId === focusCurrent.lead.id : false
+                    }
+                    canUndo={focusUndoStack.length > 0}
+                    shortcutsDisabled={Boolean(
+                      selectedLead ||
+                        isOfferDrawerOpen ||
+                        isKeyModalOpen ||
+                        showAndroidGuide ||
+                        mobileNavOpen
+                    )}
+                    isCalled={focusCurrent ? calledIds.has(focusCurrent.lead.id) : false}
+                    isStarred={focusCurrent ? starredIds.has(focusCurrent.lead.id) : false}
+                    onToggleStar={toggleStar}
+                    onDirectCall={handleDirectCall}
+                    onOpenOverride={(lead) => {
+                      setOpenDrawerInOverride(true);
+                      setSelectedLead(lead);
+                    }}
+                    onSkip={handleFocusSkip}
+                    onCopyPitch={handleFocusCopyPitch}
+                    onSendAndMarkSent={handleFocusSendWhatsApp}
+                    onUndo={handleFocusUndo}
+                    onReviewSkipped={() => setFocusSkippedIds(new Set())}
+                    onSwitchToList={() => setQueueViewMode("list")}
+                  />
                 ) : filteredLeads.length === 0 ? (
                   <div className="rounded-2xl bg-[#F7F8F9] p-8 text-center">
                     <p className="text-sm font-semibold text-[#1D1E22]">No leads match this filter</p>

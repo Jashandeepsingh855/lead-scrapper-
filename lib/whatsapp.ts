@@ -122,3 +122,47 @@ export function buildWhatsAppUniversalUrl(
   const encodedMessage = encodeURIComponent(message);
   return `https://wa.me/${cleanPhone}?text=${encodedMessage}`;
 }
+
+export interface IndianPhoneInfo {
+  formatted: string;
+  waDigits: string;
+  isLandline: boolean;
+}
+
+/**
+ * Normalizes Indian business phone numbers into "+91 XXXXX XXXXX" display &
+ * flags STD landlines (e.g. "0172...", "011...", non-6/7/8/9 prefixes) with isLandline.
+ */
+export function inspectIndianPhone(
+  phone: string,
+  whatsappPhone?: string
+): IndianPhoneInfo {
+  const raw = (phone || whatsappPhone || "").trim();
+  const digits = (whatsappPhone || phone || "").replace(/\D/g, "");
+
+  if (!digits) {
+    return { formatted: raw || "No phone", waDigits: "", isLandline: true };
+  }
+
+  let national = digits;
+  if (digits.startsWith("91") && digits.length === 12) {
+    national = digits.slice(2);
+  } else if (digits.startsWith("0") && digits.length >= 10) {
+    national = digits.slice(1);
+  }
+
+  const isValidMobile = /^[6-9]\d{9}$/.test(national);
+  if (isValidMobile) {
+    return {
+      formatted: `+91 ${national.slice(0, 5)} ${national.slice(5)}`,
+      waDigits: `91${national}`,
+      isLandline: false,
+    };
+  }
+
+  return {
+    formatted: raw || digits,
+    waDigits: digits.startsWith("0") ? `91${digits.slice(1)}` : digits,
+    isLandline: true,
+  };
+}

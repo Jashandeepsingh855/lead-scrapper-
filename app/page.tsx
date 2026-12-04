@@ -21,6 +21,8 @@ import {
   Key,
   Layers,
   ListChecks,
+  LogIn,
+  LogOut,
   MessageSquare,
   MoreHorizontal,
   PhoneCall,
@@ -77,12 +79,17 @@ import {
 } from "@/lib/crm";
 import {
   fetchLeadsFromSupabase,
+  getCurrentUser,
   isSupabaseConfigured,
   loadAgencySettingsFromSupabase,
   saveAgencySettingsToSupabase,
+  signOutUser,
+  subscribeAuthChanges,
   upsertLeadsToSupabase,
   upsertSingleLeadToSupabase,
+  type SupabaseAuthUser,
 } from "@/lib/supabase";
+import AuthModal from "@/components/AuthModal";
 import CRMTable from "@/components/CRMTable";
 import LeadDrawer from "@/components/LeadDrawer";
 import OfferSettingsDrawer from "@/components/OfferSettingsDrawer";
@@ -123,6 +130,11 @@ export default function LeadDashboardPage() {
   const [selectedLead, setSelectedLead] = useState<ScrapedLead | null>(null);
   const [showSearchInput, setShowSearchInput] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Supabase Auth State
+  const [authUser, setAuthUser] = useState<SupabaseAuthUser | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [offlineBypass, setOfflineBypass] = useState(false);
 
   // Scraper, Offer & Pitch State
   const [searchQuery, setSearchQuery] = useState("");
@@ -291,7 +303,33 @@ export default function LeadDashboardPage() {
     crmLeads,
   ]);
 
-  // Fetch initial Key Pool & Supabase leads + settings
+  const hydrateSupabaseWorkspace = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    try {
+      const [settingsRes, sbLeads] = await Promise.all([
+        loadAgencySettingsFromSupabase(),
+        fetchLeadsFromSupabase(),
+      ]);
+      if (settingsRes) {
+        setOfferConfig(settingsRes.config);
+        setDailyLimit(settingsRes.dailyLimit);
+        setBatchSize(settingsRes.batchSize);
+      }
+      if (sbLeads && sbLeads.length > 0) {
+        setCrmLeads((prev) => {
+          const map = new Map<string, CRMLead>();
+          prev.forEach((l) => map.set(l.id || l.contact, l));
+          sbLeads.forEach((l) => {
+            const k = l.id || l.contact;
+            map.set(k, { ...(map.get(k) || {}), ...l });
+          });
+          return Array.from(map.values());
+        });
+      }
+    } catch {}
+  }, []);
+
+  // Fetch initial Key Pool & subscribe to Supabase Auth session
   useEffect(() => {
     fetch("/api/keys")
       .then((res) => res.json())
@@ -308,32 +346,34 @@ export default function LeadDashboardPage() {
       })
       .catch(() => {});
 
-    if (isSupabaseConfigured) {
-      loadAgencySettingsFromSupabase()
-        .then((res) => {
-          if (!res) return;
-          setOfferConfig(res.config);
-          setDailyLimit(res.dailyLimit);
-          setBatchSize(res.batchSize);
-        })
-        .catch(() => {});
+    if (!isSupabaseConfigured) return;
 
-      fetchLeadsFromSupabase()
-        .then((sbLeads) => {
-          if (!sbLeads || sbLeads.length === 0) return;
-          setCrmLeads((prev) => {
-            const map = new Map<string, CRMLead>();
-            prev.forEach((l) => map.set(l.id || l.contact, l));
-            sbLeads.forEach((l) => {
-              const k = l.id || l.contact;
-              map.set(k, { ...(map.get(k) || {}), ...l });
-            });
-            return Array.from(map.values());
-          });
-        })
-        .catch(() => {});
-    }
-  }, []);
+    let active = true;
+    getCurrentUser().then((user) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (user) {
+        hydrateSupabaseWorkspace();
+      } else if (!offlineBypass) {
+        setIsAuthModalOpen(true);
+      }
+    });
+
+    const unsubscribe = subscribeAuthChanges((event, user) => {
+      setAuthUser(user);
+      if (user && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED")) {
+        setIsAuthModalOpen(false);
+        hydrateSupabaseWorkspace();
+      } else if (event === "SIGNED_OUT") {
+        setCrmLeads([]);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [hydrateSupabaseWorkspace, offlineBypass]);
 
   // ⌘K / Ctrl+K Quick Search Shortcut
   useEffect(() => {
@@ -878,6 +918,10 @@ export default function LeadDashboardPage() {
   }
 
   async function handleManualSync() {
+    if (isSupabaseConfigured && !authUser) {
+      setIsAuthModalOpen(true);
+      return;
+    }
     setIsSyncingDb(true);
     setSyncStatus(null);
     try {
@@ -1240,7 +1284,11 @@ export default function LeadDashboardPage() {
                 disabled={isSyncingDb}
                 title={
                   syncStatus ||
-                  (isSupabaseConfigured ? "Sync with Supabase" : "Supabase key not configured yet")
+                  (authUser
+                    ? "Sync with Supabase"
+                    : isSupabaseConfigured
+                    ? "Sign in to sync with Supabase"
+                    : "Supabase key not configured yet")
                 }
                 aria-label="Manual Supabase sync"
                 className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition ${
@@ -1252,12 +1300,42 @@ export default function LeadDashboardPage() {
                   className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
                     isSyncingDb || syncPulse
                       ? "animate-ping bg-emerald-500"
-                      : isSupabaseConfigured
+                      : authUser
                       ? "bg-emerald-500"
                       : "bg-amber-400"
                   }`}
                 />
               </button>
+
+              {/* Sign In / Sign Out Pill */}
+              {authUser ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    signOutUser().then(() => {
+                      setAuthUser(null);
+                      setOfflineBypass(false);
+                      setIsAuthModalOpen(true);
+                    });
+                  }}
+                  title={`Signed in as ${authUser.email} — Click to sign out`}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+                >
+                  <LogOut className="h-3.5 w-3.5 text-slate-500" />
+                  <span className="hidden sm:inline max-w-[110px] truncate">
+                    {String(authUser.user_metadata?.full_name || authUser.email?.split("@")[0] || "Account")}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 text-xs font-semibold text-white transition hover:bg-[#141518]"
+                >
+                  <LogIn className="h-3.5 w-3.5 text-[#F7D774]" />
+                  <span>Sign In</span>
+                </button>
+              )}
             </div>
           </header>
 
@@ -2156,41 +2234,80 @@ export default function LeadDashboardPage() {
             </button>
 
             <div className="relative mt-1 flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-[#CEDCEB] font-mono text-lg font-extrabold text-[#1D1E22] shadow-xs">
-              LF
+              {String(
+                authUser?.user_metadata?.full_name ||
+                  authUser?.email ||
+                  effectiveLocation ||
+                  "LF"
+              )
+                .trim()
+                .slice(0, 2)
+                .toUpperCase()}
               <span
                 className={`absolute right-0 bottom-0 h-3.5 w-3.5 rounded-full border-2 border-white ${
-                  syncPulse ? "animate-pulse bg-emerald-500" : "bg-emerald-500"
+                  authUser
+                    ? syncPulse
+                      ? "animate-pulse bg-emerald-500"
+                      : "bg-emerald-500"
+                    : "bg-amber-400"
                 }`}
               />
             </div>
 
             <h2 className="mt-3 max-w-full truncate text-sm font-bold text-[#1D1E22]">
-              {effectiveLocation || "LeadFlow Agency"}
+              {String(
+                authUser?.user_metadata?.full_name ||
+                  effectiveLocation ||
+                  "LeadFlow Agency"
+              )}
             </h2>
             <p className="mt-0.5 max-w-full truncate text-[11px] font-medium text-slate-400">
-              {searchQuery || "Local Outreach Workspace"}
+              {authUser?.email || searchQuery || "Local Outreach Workspace"}
             </p>
 
-            <button
-              type="button"
-              onClick={handleManualSync}
-              disabled={isSyncingDb}
-              className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs transition hover:bg-[#FAFBFB]"
-              title="Click to sync with Supabase"
-            >
-              <CheckCircle2
-                className={`h-3.5 w-3.5 ${isSupabaseConfigured ? "text-emerald-500" : "text-amber-500"}`}
-              />
-              <span className="max-w-[165px] truncate">
-                {syncStatus ||
-                  (isSyncingDb
-                    ? "Syncing..."
-                    : isSupabaseConfigured
-                    ? "Supabase Live"
-                    : "Local Mode")}
-              </span>
-              <ChevronDown className="h-3 w-3 text-slate-400" />
-            </button>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleManualSync}
+                disabled={isSyncingDb}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs transition hover:bg-[#FAFBFB]"
+                title={authUser ? "Click to sync with Supabase" : "Click to sign in"}
+              >
+                <CheckCircle2
+                  className={`h-3.5 w-3.5 ${
+                    authUser ? "text-emerald-500" : "text-amber-500"
+                  }`}
+                />
+                <span className="max-w-[140px] truncate">
+                  {syncStatus ||
+                    (isSyncingDb
+                      ? "Syncing..."
+                      : authUser
+                      ? "Cloud Synced"
+                      : isSupabaseConfigured
+                      ? "Sign In to Sync"
+                      : "Local Mode")}
+                </span>
+                <ChevronDown className="h-3 w-3 text-slate-400" />
+              </button>
+
+              {authUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    signOutUser().then(() => {
+                      setAuthUser(null);
+                      setOfflineBypass(false);
+                      setIsAuthModalOpen(true);
+                    });
+                  }}
+                  className="cursor-pointer rounded-full border border-[#D8DBE0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-[#FAFBFB] hover:text-[#1D1E22]"
+                  title="Sign out"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Daily Batch Schedule Section (Matching My Agenda) */}
@@ -2424,6 +2541,21 @@ export default function LeadDashboardPage() {
       />
 
       <AndroidGuideModal open={showAndroidGuide} onClose={() => setShowAndroidGuide(false)} />
+
+      <AuthModal
+        open={isAuthModalOpen}
+        canDismiss={true}
+        onClose={() => {
+          setOfflineBypass(true);
+          setIsAuthModalOpen(false);
+        }}
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          setOfflineBypass(false);
+          setIsAuthModalOpen(false);
+          hydrateSupabaseWorkspace();
+        }}
+      />
     </div>
   );
 }

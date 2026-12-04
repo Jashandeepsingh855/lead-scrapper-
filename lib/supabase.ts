@@ -1,4 +1,10 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  type AuthChangeEvent,
+  type Session,
+  type SupabaseClient,
+  type User,
+} from "@supabase/supabase-js";
 import type { CRMLead } from "./crm-types";
 import { exportCSV } from "./crm";
 import {
@@ -25,9 +31,85 @@ export const isSupabaseConfigured = Boolean(
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: false },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
     })
   : null;
+
+export type SupabaseAuthUser = User;
+
+/** Sign in with email + password */
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<{ user: User | null; session: Session | null; error?: string }> {
+  if (!supabase) return { user: null, session: null, error: "Supabase key not configured in .env.local." };
+  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) return { user: null, session: null, error: error.message };
+  return { user: data.user, session: data.session };
+}
+
+/** Create a new account with email + password + optional display name */
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  fullName?: string
+): Promise<{
+  user: User | null;
+  session: Session | null;
+  needsEmailConfirmation: boolean;
+  error?: string;
+}> {
+  if (!supabase) {
+    return {
+      user: null,
+      session: null,
+      needsEmailConfirmation: false,
+      error: "Supabase key not configured in .env.local.",
+    };
+  }
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: fullName?.trim() ? { data: { full_name: fullName.trim() } } : undefined,
+  });
+  if (error) {
+    return { user: null, session: null, needsEmailConfirmation: false, error: error.message };
+  }
+  return {
+    user: data.user,
+    session: data.session,
+    needsEmailConfirmation: Boolean(data.user && !data.session),
+  };
+}
+
+/** Sign out current user */
+export async function signOutUser(): Promise<void> {
+  if (!supabase) return;
+  await supabase.auth.signOut();
+}
+
+/** Fetch current authenticated user safely */
+export async function getCurrentUser(): Promise<User | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.user) return null;
+  return data.session.user;
+}
+
+/** Subscribe to Supabase auth state changes */
+export function subscribeAuthChanges(
+  callback: (event: AuthChangeEvent, user: User | null) => void
+): () => void {
+  if (!supabase) return () => {};
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    callback(event, session?.user ?? null);
+  });
+  return () => data.subscription.unsubscribe();
+}
 
 export interface SupabaseLeadRow {
   id: string;
@@ -99,7 +181,7 @@ function rowToCRMLead(row: SupabaseLeadRow): CRMLead {
   };
 }
 
-function crmLeadToSupabasePayload(lead: CRMLead): Record<string, unknown> {
+function crmLeadToSupabasePayload(lead: CRMLead, userId: string): Record<string, unknown> {
   const contact = normalizePhoneKey(lead.contact || lead._whatsappPhone || "") || lead.contact;
   const quoteAmount =
     typeof lead.quote_amount === "number" && lead.quote_amount > 0
@@ -108,6 +190,7 @@ function crmLeadToSupabasePayload(lead: CRMLead): Record<string, unknown> {
 
   return {
     id: lead.id,
+    user_id: userId,
     business_name: lead.business_name,
     city: lead.city || "",
     niche: lead.niche || "Other Businesses",
@@ -129,12 +212,16 @@ function crmLeadToSupabasePayload(lead: CRMLead): Record<string, unknown> {
   };
 }
 
-/** Fetch all leads from Supabase ordered newest first */
+/** Fetch all leads belonging to the current signed-in user ordered newest first */
 export async function fetchLeadsFromSupabase(): Promise<CRMLead[] | null> {
   if (!supabase) return null;
+  const user = await getCurrentUser();
+  if (!user) return null;
+
   const { data, error } = await supabase
     .from("leads")
     .select("*")
+    .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
   if (error || !Array.isArray(data)) return null;
@@ -148,16 +235,19 @@ export async function upsertLeadsToSupabase(
   if (!supabase || leads.length === 0) {
     return { inserted: 0, skipped: 0 };
   }
+  const user = await getCurrentUser();
+  if (!user) return { inserted: 0, skipped: 0, error: "Sign in required" };
 
-  const normalizedPayloads = leads.map(crmLeadToSupabasePayload);
+  const normalizedPayloads = leads.map((l) => crmLeadToSupabasePayload(l, user.id));
   const contacts = normalizedPayloads
     .map((p) => String(p.contact || ""))
     .filter(Boolean);
 
-  // Check existing contacts in DB to report accurate inserted vs skipped counts
+  // Check existing contacts for this user to report accurate inserted vs skipped counts
   const { data: existingRows, error: lookupError } = await supabase
     .from("leads")
     .select("contact")
+    .eq("user_id", user.id)
     .in("contact", contacts);
 
   if (lookupError) {
@@ -179,7 +269,7 @@ export async function upsertLeadsToSupabase(
 
   const { error: insertError } = await supabase
     .from("leads")
-    .upsert(toInsert, { onConflict: "contact", ignoreDuplicates: true });
+    .upsert(toInsert, { onConflict: "user_id,contact", ignoreDuplicates: true });
 
   if (insertError) {
     return { inserted: 0, skipped, error: insertError.message };
@@ -193,28 +283,32 @@ export async function upsertSingleLeadToSupabase(
   lead: CRMLead
 ): Promise<{ ok: boolean; error?: string }> {
   if (!supabase) return { ok: false, error: "Supabase not configured" };
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sign in required" };
 
-  const payload = crmLeadToSupabasePayload(lead);
+  const payload = crmLeadToSupabasePayload(lead, user.id);
   const { error } = await supabase
     .from("leads")
-    .upsert(payload, { onConflict: "contact" });
+    .upsert(payload, { onConflict: "user_id,contact" });
 
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
 
-/** Load singleton agency settings (id = 'default') from Supabase */
+/** Load user agency settings from Supabase */
 export async function loadAgencySettingsFromSupabase(): Promise<{
   config: OfferSettingsConfig;
   dailyLimit: number;
   batchSize: number;
 } | null> {
   if (!supabase) return null;
+  const user = await getCurrentUser();
+  if (!user) return null;
 
   const { data, error } = await supabase
     .from("agency_settings")
     .select("*")
-    .eq("id", "default")
+    .eq("user_id", user.id)
     .maybeSingle();
 
   if (error || !data) return null;
@@ -259,17 +353,20 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
   };
 }
 
-/** Save singleton agency settings (id = 'default') to Supabase */
+/** Save user agency settings to Supabase */
 export async function saveAgencySettingsToSupabase(
   config: OfferSettingsConfig,
   dailyLimit = 20,
   batchSize = 5
 ): Promise<{ ok: boolean; error?: string }> {
   if (!supabase) return { ok: false, error: "Supabase not configured" };
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sign in required" };
 
   const { error } = await supabase.from("agency_settings").upsert(
     {
-      id: "default",
+      id: user.id,
+      user_id: user.id,
       base_demo_url: config.baseDemoUrl,
       upi_id: config.upiId,
       daily_limit: dailyLimit,
@@ -284,7 +381,7 @@ export async function saveAgencySettingsToSupabase(
         followUpTemplates: config.followUpTemplates,
       },
     },
-    { onConflict: "id" }
+    { onConflict: "user_id" }
   );
 
   if (error) return { ok: false, error: error.message };

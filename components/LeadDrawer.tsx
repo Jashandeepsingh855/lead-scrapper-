@@ -29,7 +29,7 @@ import {
   renderPitchMessage,
 } from "@/lib/whatsapp";
 import {
-  buildPersonalizedDemoUrl,
+  buildLeadDemoLink,
   buildQuoteMessage,
   computeOpportunity,
   getNicheMeta,
@@ -123,8 +123,9 @@ export default function LeadDrawer({
 
   const getDemoUrl = (override?: LeadTemplateOverride) =>
     lead
-      ? buildPersonalizedDemoUrl(
+      ? buildLeadDemoLink(
           resolveDemoUrlForNiche(nicheCategory, offerConfig, override),
+          nicheCategory,
           lead.title,
           location,
           nicheMeta.label
@@ -210,12 +211,10 @@ export default function LeadDrawer({
   const personalizedDemoUrl = getDemoUrl(templateOverride);
   const isOverridden = Boolean(templateOverride);
 
-  const offerChoices: ServicePresetId[] = [
-    "hospitality_bundle",
-    "menu_redesign",
-    "smart_qr",
-    "custom_niche",
-  ];
+  const offerChoices: ServicePresetId[] =
+    nicheCategory === "hospitality"
+      ? ["hospitality_bundle", "menu_redesign", "smart_qr", "custom_niche"]
+      : ["smart_qr", "custom_niche"];
 
   function animatePitchBox() {
     if (pitchBoxRef.current) {
@@ -277,9 +276,11 @@ export default function LeadDrawer({
     if (!lead) return;
     const link =
       personalizedDemoUrl ||
-      `https://yourdomain.com/demo?name=${encodeURIComponent(lead.title)}&city=${encodeURIComponent(
-        location || "Local"
-      )}&niche=${encodeURIComponent(nicheMeta.label)}`;
+      (nicheCategory === "hospitality"
+        ? `https://yourdomain.com/demo?name=${encodeURIComponent(lead.title)}&city=${encodeURIComponent(
+            location || "Local"
+          )}&niche=${encodeURIComponent(nicheMeta.label)}`
+        : "https://yourdomain.com/smart-qr");
     setMessage((prev) => (prev.includes(link) ? prev : `${prev.trim()}\n\nLive Demo Preview: ${link}`));
     animatePitchBox();
   }

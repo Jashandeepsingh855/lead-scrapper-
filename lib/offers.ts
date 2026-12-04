@@ -216,8 +216,14 @@ const NICHE_KEYWORDS: Record<Exclude<NicheCategory, "other">, RegExp> = {
   medical:
     /\b(hospital|clinic|dentist|dental|doctor|medical|pharmacy|chemist|health|physio|diagnostic|eye|ortho|vet|pathology|lab|nursing|implant)\b/i,
   retail:
-    /\b(clothing|garment|menswear|womenswear|footwear|tailor|textile|salon|spa|gym|fitness|yoga|boutique|shop|store|retail|apparel|electronics|mart|supermarket|jewel|barber|beauty|studio|parlour|parlor|fashion|hardware|furniture)\b/i,
+    /\b(cloth(?:es|ing)?|garments?|apparel|menswear|womenswear|kidswear|footwear|tailor|textile|saree|kurta|showroom|fashion|salon|spa|gym|fitness|yoga|boutique|shop|store|retail|electronics|mart|supermarket|jewel|barber|beauty|studio|parlour|parlor|hardware|furniture)\b/i,
 };
+
+const MENU_URL_PATTERN = /\b(menu|qr-menu|menu-qr|menu_qr)\b/i;
+
+export function isMenuDemoUrl(url: string): boolean {
+  return MENU_URL_PATTERN.test(url.trim());
+}
 
 /** Classify raw Google Maps category / title / search query into one of 4 business niche sections */
 export function classifyNiche(
@@ -236,24 +242,27 @@ export function getNicheMeta(niche: NicheCategory): NicheMeta {
   return NICHE_CATEGORIES.find((c) => c.id === niche) || NICHE_CATEGORIES[3];
 }
 
-/** Smart niche-to-pitch auto-selection based on default service toggles & custom edits */
+/** Smart niche-to-pitch auto-selection enforcing strict Smart QR isolation for non-hospitality leads */
 export function resolveDefaultOfferForNiche(
   niche: NicheCategory,
   config: OfferSettingsConfig
 ): ServicePresetId {
-  const hasCustomCategoryPitch =
-    config.nicheTemplates[niche]?.trim() !== DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
-  if (config.preferCustomNicheTemplate || hasCustomCategoryPitch) return "custom_niche";
-
   if (niche === "hospitality") {
+    const hasCustomHospitalityPitch =
+      config.nicheTemplates.hospitality?.trim() !==
+      DEFAULT_OFFER_CONFIG.nicheTemplates.hospitality.trim();
+    if (config.preferCustomNicheTemplate || hasCustomHospitalityPitch) return "custom_niche";
     if (config.autoAttachMenuQr && config.autoAttachSmartQr) return "hospitality_bundle";
     if (config.autoAttachMenuQr) return "menu_redesign";
     if (config.autoAttachSmartQr) return "smart_qr";
     return "hospitality_bundle";
   }
 
-  if (config.autoAttachSmartQr) return "smart_qr";
-  return "custom_niche";
+  // Strictly exclude Menu QR / Menu Redesign for clothing, retail, medical, and general leads
+  const hasCustomCategoryPitch =
+    config.nicheTemplates[niche]?.trim() !== DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
+  if (config.preferCustomNicheTemplate || hasCustomCategoryPitch) return "custom_niche";
+  return "smart_qr";
 }
 
 /** Returns the active raw pitch template string for a given preset + niche */
@@ -262,21 +271,51 @@ export function resolveOfferTemplate(
   niche: NicheCategory,
   config: OfferSettingsConfig
 ): string {
-  if (presetId === "custom_niche") return config.nicheTemplates[niche];
-  return config.presetTemplates[presetId];
+  // Never serve menu templates to non-hospitality leads from auto presets
+  const safePreset: ServicePresetId =
+    niche !== "hospitality" &&
+    (presetId === "hospitality_bundle" || presetId === "menu_redesign")
+      ? "smart_qr"
+      : presetId;
+  if (safePreset === "custom_niche") return config.nicheTemplates[niche];
+  return config.presetTemplates[safePreset];
 }
 
-/** Resolve Demo Base URL per category (custom override -> category URL -> global baseDemoUrl) */
+/**
+ * Resolve Demo Base URL per category:
+ * - Hospitality uses categoryDemoUrls.hospitality -> baseDemoUrl
+ * - Non-hospitality (clothing/retail/medical/other) uses categoryDemoUrls[niche],
+ *   shared retail/other Smart QR URL, or baseDemoUrl ONLY if not a menu demo URL
+ */
 export function resolveDemoUrlForNiche(
   niche: NicheCategory,
   config: OfferSettingsConfig,
   override?: LeadTemplateOverride
 ): string {
-  return (
-    override?.customDemoUrl?.trim() ||
-    config.categoryDemoUrls?.[niche]?.trim() ||
-    config.baseDemoUrl.trim()
-  );
+  if (override?.customDemoUrl?.trim()) {
+    return override.customDemoUrl.trim();
+  }
+
+  const directCategoryUrl = config.categoryDemoUrls?.[niche]?.trim();
+  if (directCategoryUrl) {
+    if (niche === "hospitality" || !isMenuDemoUrl(directCategoryUrl)) {
+      return directCategoryUrl;
+    }
+  }
+
+  if (niche !== "hospitality") {
+    const sharedSmartQrUrl =
+      config.categoryDemoUrls?.retail?.trim() ||
+      config.categoryDemoUrls?.other?.trim() ||
+      "";
+    if (sharedSmartQrUrl && !isMenuDemoUrl(sharedSmartQrUrl)) {
+      return sharedSmartQrUrl;
+    }
+    const base = config.baseDemoUrl.trim();
+    return base && !isMenuDemoUrl(base) ? base : "";
+  }
+
+  return config.baseDemoUrl.trim();
 }
 
 /** Unified auto-by-category + per-lead override outreach resolver */
@@ -306,15 +345,22 @@ export function resolveLeadOutreach(
       };
     }
     if (override.mode === "preset" && override.presetId) {
+      const requestedPreset =
+        niche !== "hospitality" &&
+        (override.presetId === "hospitality_bundle" || override.presetId === "menu_redesign")
+          ? "smart_qr"
+          : override.presetId;
       return {
-        presetId: override.presetId,
+        presetId: requestedPreset,
         template:
-          stage === "cold" && override.presetId === "custom_niche"
+          stage === "cold" && requestedPreset === "custom_niche"
             ? config.categoryColdTemplates[niche]
-            : resolveOfferTemplate(override.presetId, niche, config),
+            : stage === "cold"
+            ? config.categoryColdTemplates[niche]
+            : resolveOfferTemplate(requestedPreset, niche, config),
         demoBaseUrl,
         isOverridden: true,
-        offerLabel: SERVICE_PRESET_LABELS[override.presetId],
+        offerLabel: SERVICE_PRESET_LABELS[requestedPreset],
       };
     }
   }
@@ -330,12 +376,19 @@ export function resolveLeadOutreach(
   }
 
   if (stage === "cold") {
+    const customCold = config.categoryColdTemplates[niche]?.trim();
     return {
       presetId: defaultPreset,
-      template: config.categoryColdTemplates[niche],
+      template:
+        niche === "hospitality"
+          ? customCold || config.presetTemplates.hospitality_bundle
+          : customCold || DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche],
       demoBaseUrl,
       isOverridden: false,
-      offerLabel: `${getNicheMeta(niche).shortLabel} Cold`,
+      offerLabel:
+        niche === "hospitality"
+          ? `${getNicheMeta(niche).shortLabel} Cold`
+          : "All-in-One Smart QR Cold",
     };
   }
 
@@ -350,6 +403,25 @@ export function resolveLeadOutreach(
         ? getNicheMeta(niche).shortLabel
         : SERVICE_PRESET_LABELS[defaultPreset],
   };
+}
+
+/**
+ * Format outbound demo link for a lead:
+ * - Hospitality adds ?name=...&city=...&niche=... personalization
+ * - Non-hospitality (All-in-One Smart QR) returns the clean single shared link as-is
+ *   without requiring phone/Instagram/per-lead query parameters
+ */
+export function buildLeadDemoLink(
+  baseUrl: string,
+  niche: NicheCategory,
+  businessName: string,
+  city: string,
+  nicheLabel: string
+): string {
+  const trimmed = baseUrl.trim();
+  if (!trimmed) return "";
+  if (niche !== "hospitality") return trimmed;
+  return buildPersonalizedDemoUrl(trimmed, businessName, city, nicheLabel);
 }
 
 /** Build personalized preview link from baseDemoUrl */

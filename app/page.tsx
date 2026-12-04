@@ -51,7 +51,7 @@ import {
   renderPitchMessage,
 } from "@/lib/whatsapp";
 import {
-  buildPersonalizedDemoUrl,
+  buildLeadDemoLink,
   classifyNiche,
   computeOpportunity,
   computeWinRateAnalytics,
@@ -754,8 +754,9 @@ export default function LeadDashboardPage() {
     const resolved = resolveLeadOutreach(niche, offerConfig, "initial", override);
     const resolvedOfferLabel = explicitOfferLabel || resolved.offerLabel;
 
-    const personalizedDemo = buildPersonalizedDemoUrl(
+    const personalizedDemo = buildLeadDemoLink(
       resolved.demoBaseUrl,
+      niche,
       lead.title,
       effectiveLocation,
       nicheLabel

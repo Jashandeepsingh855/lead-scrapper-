@@ -187,6 +187,7 @@ export default function LeadDashboardClient({
   // Overview Interactions & Persistence
   const [timeframe, setTimeframe] = useState<Timeframe>("TODAY");
   const [tableFilter, setTableFilter] = useState("");
+  const [overviewCityFilter, setOverviewCityFilter] = useState<string>("all");
   const [overviewFilter, setOverviewFilter] = useState<OverviewFilter>("all");
   const [nicheFilter, setNicheFilter] = useState<NicheFilter>("all");
   const [sortByOpportunity, setSortByOpportunity] = useState(false);
@@ -483,6 +484,20 @@ export default function LeadDashboardClient({
     [leadNicheOverrides, getCrmForLead, searchQuery]
   );
 
+  const getLeadCity = useCallback(
+    (lead: ScrapedLead): string => getCrmForLead(lead)?.city?.trim() || "",
+    [getCrmForLead]
+  );
+
+  const overviewCities = useMemo(() => {
+    const s = new Set<string>();
+    leads.forEach((l) => {
+      const c = getLeadCity(l);
+      if (c) s.add(c);
+    });
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [leads, getLeadCity]);
+
   const nicheCounts = useMemo(() => {
     const counts: Record<NicheFilter, number> = {
       all: leads.length,
@@ -515,6 +530,12 @@ export default function LeadDashboardClient({
       }))
       .filter(({ lead, index, niche }) => {
         if (nicheFilter !== "all" && niche !== nicheFilter) return false;
+        if (
+          overviewCityFilter !== "all" &&
+          getLeadCity(lead).toLowerCase() !== overviewCityFilter.toLowerCase()
+        ) {
+          return false;
+        }
 
         const crm = getCrmForLead(lead);
         const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
@@ -546,6 +567,7 @@ export default function LeadDashboardClient({
   }, [
     leads,
     tableFilter,
+    overviewCityFilter,
     overviewFilter,
     nicheFilter,
     sortByOpportunity,
@@ -554,6 +576,7 @@ export default function LeadDashboardClient({
     effectiveLocation,
     nowMs,
     getCrmForLead,
+    getLeadCity,
     getLeadNiche,
   ]);
 
@@ -1034,6 +1057,17 @@ export default function LeadDashboardClient({
     setTimeout(() => setDownloadSuccessPlatform(null), 3500);
   }
 
+  function handleExportActiveBatchVcf(platform: VcfPlatform) {
+    const targetLeads =
+      filteredLeads.length > 0 ? filteredLeads.map((item) => item.lead) : leads;
+    if (targetLeads.length === 0) return;
+    const loc =
+      overviewCityFilter !== "all" ? overviewCityFilter : effectiveLocation;
+    downloadVcf(targetLeads, loc, platform);
+    setDownloadSuccessPlatform(platform);
+    setTimeout(() => setDownloadSuccessPlatform(null), 3500);
+  }
+
   function handleClearLeads() {
     setLeads([]);
     setScrapeStats(null);
@@ -1509,6 +1543,40 @@ export default function LeadDashboardClient({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={tableFilter}
+                        onChange={(e) => {
+                          setTableFilter(e.target.value);
+                          setCurrentPage(1);
+                        }}
+                        placeholder="Search business or phone..."
+                        aria-label="Search leads by business name or phone"
+                        className="w-44 rounded-full bg-[#F3F4F6] py-1 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:w-48"
+                      />
+                    </div>
+
+                    <select
+                      value={overviewCityFilter}
+                      onChange={(e) => {
+                        setOverviewCityFilter(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      aria-label="Filter outreach queue by city"
+                      className="cursor-pointer rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] outline-none hover:bg-[#E7E9EE]"
+                    >
+                      <option value="all">
+                        All Cities{overviewCities.length > 0 ? ` (${overviewCities.length})` : ""}
+                      </option>
+                      {overviewCities.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
+                    </select>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -1640,6 +1708,7 @@ export default function LeadDashboardClient({
                       type="button"
                       onClick={() => {
                         setTableFilter("");
+                        setOverviewCityFilter("all");
                         setOverviewFilter("all");
                         setNicheFilter("all");
                         setCurrentPage(1);
@@ -1656,7 +1725,7 @@ export default function LeadDashboardClient({
                       <span>Phone · Stage · Action</span>
                     </div>
                     <div className="divide-y divide-[#F3F4F6]">
-                      {paginatedLeads.map(({ lead, index, niche, opportunity }) => {
+                      {paginatedLeads.map(({ lead, index, niche }) => {
                         const crm = getCrmForLead(lead);
                         const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
                         const isCalled = calledIds.has(lead.id);
@@ -1670,7 +1739,18 @@ export default function LeadDashboardClient({
                           index + 1
                         );
                         const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
-                        const hasOverride = Boolean(leadTemplateOverrides[lead.id]);
+                        const override = leadTemplateOverrides[lead.id];
+                        const hasOverride = Boolean(override);
+                        const outreachResolution = resolveLeadOutreach(
+                          niche,
+                          offerConfig,
+                          "cold",
+                          override
+                        );
+                        const outreachSignal =
+                          niche === "hospitality" && outreachResolution.presetId !== "smart_qr"
+                            ? "Menu & Review QR"
+                            : "All-in-One QR";
 
                         return (
                           <div
@@ -1696,24 +1776,24 @@ export default function LeadDashboardClient({
                                   >
                                     {nicheMeta.shortLabel}
                                   </span>
+                                  <span
+                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                      outreachSignal === "Menu & Review QR"
+                                        ? "border-[#F2E6CA] bg-[#FFFBEB] text-[#92400E]"
+                                        : "border-[#E0E7FF] bg-[#EEF2FF] text-[#3730A3]"
+                                    }`}
+                                    title={`Auto outreach mode: ${outreachSignal}`}
+                                  >
+                                    {outreachSignal}
+                                  </span>
                                   {hasOverride && (
                                     <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
-                                      Override
+                                      Overridden
                                     </span>
                                   )}
                                   {isFollowDue && (
                                     <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
                                       48h Due
-                                    </span>
-                                  )}
-                                  {opportunity.needsReviewQr && (
-                                    <span className="shrink-0 rounded-full bg-[#FAF4E6] px-2 py-0.5 text-[10px] font-semibold text-[#78350F]">
-                                      Needs Review QR
-                                    </span>
-                                  )}
-                                  {opportunity.needsDigitalHub && (
-                                    <span className="shrink-0 rounded-full bg-[#E2D8EB]/70 px-2 py-0.5 text-[10px] font-semibold text-[#392D47]">
-                                      Needs Digital Hub
                                     </span>
                                   )}
                                   {typeof lead.rating === "number" && (
@@ -2391,53 +2471,65 @@ export default function LeadDashboardClient({
               </p>
             </div>
           </div>
-        </div>
 
-        {/* Bottom Primary CTA & .vcf Batch Exports */}
-        <div className="space-y-2.5 pt-2">
-          {nextBatchLeads.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setSelectedLead(nextBatchLeads[0])}
-              className="w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
-            >
-              Send Next Pitch
-            </button>
-          ) : (
+          {/* Current Batch Actions Card */}
+          <div className="space-y-2.5 rounded-2xl border border-[#E5E7EB]/80 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#1D1E22]">
+                Current Batch Actions
+              </h3>
+              <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#1D1E22]">
+                {filteredLeads.length || leads.length}
+              </span>
+            </div>
+
+            {nextBatchLeads.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedLead(nextBatchLeads[0])}
+                className="w-full cursor-pointer rounded-full bg-[#222428] py-2 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
+              >
+                Send Next Pitch
+              </button>
+            )}
+
+            {leads.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportActiveBatchVcf("apple")}
+                  className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-[#FAFBFB] py-1.5 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
+                  title="Export active/filtered batch as Apple .vcf"
+                >
+                  <Download className="h-3 w-3" />
+                  <span>Apple .vcf</span>
+                  {downloadSuccessPlatform === "apple" && (
+                    <Check className="h-3 w-3 text-emerald-600" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportActiveBatchVcf("android")}
+                  className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-[#FAFBFB] py-1.5 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
+                  title="Export active/filtered batch as Android .vcf"
+                >
+                  <Smartphone className="h-3 w-3" />
+                  <span>Android .vcf</span>
+                  {downloadSuccessPlatform === "android" && (
+                    <Check className="h-3 w-3 text-emerald-600" />
+                  )}
+                </button>
+              </div>
+            )}
+
             <Link
               href="/scrape"
-              className="block w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white py-2 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
             >
-              Scrape New Leads
+              <Compass className="h-3.5 w-3.5 text-[#3B5B7E]" />
+              <span>Scrape New Leads</span>
             </Link>
-          )}
-
-          {leads.length > 0 && (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleTriggerDownload("apple")}
-                className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-white py-2 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
-              >
-                <Download className="h-3 w-3" />
-                <span>Apple .vcf</span>
-                {downloadSuccessPlatform === "apple" && (
-                  <Check className="h-3 w-3 text-emerald-600" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTriggerDownload("android")}
-                className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-white py-2 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
-              >
-                <Smartphone className="h-3 w-3" />
-                <span>Android .vcf</span>
-                {downloadSuccessPlatform === "android" && (
-                  <Check className="h-3 w-3 text-emerald-600" />
-                )}
-              </button>
-            </div>
-          )}
+          </div>
         </div>
       </aside>
       </div>

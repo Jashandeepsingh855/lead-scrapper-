@@ -1,0 +1,1344 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import gsap from "gsap";
+import {
+  ArrowLeft,
+  CalendarClock,
+  Check,
+  Compass,
+  Copy,
+  Download,
+  ExternalLink,
+  History,
+  Home,
+  Key,
+  Layers,
+  LogOut,
+  PhoneCall,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Star,
+} from "lucide-react";
+import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
+import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
+import {
+  buildLeadNotes,
+  crmToScrapedLead,
+  deriveScrapeBatches,
+  scrapedToCRM,
+} from "@/lib/crm";
+import {
+  buildLeadDemoLink,
+  classifyNiche,
+  computeOpportunity,
+  deduplicateScrapedLeads,
+  DEFAULT_OFFER_CONFIG,
+  getNicheMeta,
+  isFollowUpDue,
+  loadOfferSettings,
+  NICHE_CATEGORIES,
+  resolveLeadOutreach,
+  saveOfferSettings,
+  upsertNoteTag,
+  type LeadTemplateOverride,
+  type NicheCategory,
+  type NicheFilter,
+  type OfferSettingsConfig,
+} from "@/lib/offers";
+import {
+  fetchLeadsFromSupabase,
+  getCurrentUser,
+  isSupabaseConfigured,
+  loadAgencySettingsFromSupabase,
+  saveAgencySettingsToSupabase,
+  signOutUser,
+  subscribeAuthChanges,
+  upsertLeadsToSupabase,
+  upsertSingleLeadToSupabase,
+  type SupabaseAuthUser,
+} from "@/lib/supabase";
+import {
+  buildTelUrl,
+  buildWhatsAppDesktopUrl,
+  buildWhatsAppWebUrl,
+  renderPitchMessage,
+} from "@/lib/whatsapp";
+import { buildSequentialContactName, downloadVcf } from "@/lib/vcf";
+import LeadDrawer from "@/components/LeadDrawer";
+import OfferSettingsDrawer from "@/components/OfferSettingsDrawer";
+import { KeyPoolModal } from "@/components/DashboardModals";
+
+const PRESET_LIMITS = [15, 25, 50, 100];
+
+type ScrapeStatusFilter =
+  | "all"
+  | "pending"
+  | "msg_sent"
+  | "followup_due"
+  | "replied"
+  | "demo_sent"
+  | "delivered";
+
+type ScrapeSortField = "newest" | "business_name" | "city" | "niche";
+
+const ROW_STAGES: { key: CRMCheckField; label: string; activeCls: string }[] = [
+  { key: "msg_sent", label: "Msg Sent", activeCls: "bg-[#F1EEFC] text-[#3B2E7E]" },
+  { key: "replied", label: "Replied", activeCls: "bg-[#E9F7EF] text-[#14532D]" },
+  { key: "demo_sent", label: "Demo", activeCls: "bg-[#FAF4E6] text-[#78350F]" },
+  { key: "delivered", label: "Delivered", activeCls: "bg-[#18191C] text-white" },
+];
+
+export default function ScrapeLeadsPage() {
+  const router = useRouter();
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Auth & Sync State
+  const [authUser, setAuthUser] = useState<SupabaseAuthUser | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncBadgeText, setSyncBadgeText] = useState<string | null>(null);
+
+  // Scraper Form State
+  const [nichePreset, setNichePreset] = useState<NicheFilter>("all");
+  const [queryText, setQueryText] = useState("");
+  const [cityInput, setCityInput] = useState("");
+  const [maxResults, setMaxResults] = useState<number>(20);
+  const [isScraping, setIsScraping] = useState(false);
+  const [scrapeError, setScrapeError] = useState<string | null>(null);
+  const [scrapeNotice, setScrapeNotice] = useState<string | null>(null);
+
+  // Key Pool State
+  const [customKeys, setCustomKeys] = useState<string[]>([]);
+  const [keyInputText, setKeyInputText] = useState("");
+  const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null);
+  const [isValidatingKey, setIsValidatingKey] = useState(false);
+  const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
+  const [totalKeysConfigured, setTotalKeysConfigured] = useState<number>(1);
+
+  // Leads, Config & Per-Lead Overrides
+  const [crmLeads, setCrmLeads] = useState<CRMLead[]>([]);
+  const [offerConfig, setOfferConfig] = useState<OfferSettingsConfig>(DEFAULT_OFFER_CONFIG);
+  const [dailyLimit, setDailyLimit] = useState<number>(20);
+  const [batchSize, setBatchSize] = useState<number>(5);
+  const [leadTemplateOverrides, setLeadTemplateOverrides] = useState<
+    Record<string, LeadTemplateOverride>
+  >({});
+  const [calledIds, setCalledIds] = useState<Set<string>>(new Set());
+  const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
+
+  // Filters, Sorting & Batch Selection
+  const [activeBatchKey, setActiveBatchKey] = useState<string | null>(null);
+  const [searchFilter, setSearchFilter] = useState("");
+  const [cityFilter, setCityFilter] = useState<string>("all");
+  const [nicheFilter, setNicheFilter] = useState<NicheFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<ScrapeStatusFilter>("all");
+  const [sortBy, setSortBy] = useState<ScrapeSortField>("newest");
+
+  // UI Drawers & Feedback
+  const [selectedCrmLead, setSelectedCrmLead] = useState<CRMLead | null>(null);
+  const [openDrawerInOverride, setOpenDrawerInOverride] = useState(false);
+  const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isMounted, setIsMounted] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+
+  const hydrateFromSupabase = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    setIsSyncing(true);
+    try {
+      const [settingsRes, sbLeads] = await Promise.all([
+        loadAgencySettingsFromSupabase(),
+        fetchLeadsFromSupabase(),
+      ]);
+      if (settingsRes) {
+        setOfferConfig(settingsRes.config);
+        setDailyLimit(settingsRes.dailyLimit);
+        setBatchSize(settingsRes.batchSize);
+      }
+      if (sbLeads) {
+        setCrmLeads((prev) => {
+          const map = new Map<string, CRMLead>();
+          prev.forEach((l) => map.set(l.id || l.contact, l));
+          sbLeads.forEach((l) => {
+            const k = l.id || l.contact;
+            map.set(k, { ...(map.get(k) || {}), ...l });
+          });
+          return Array.from(map.values());
+        });
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  // Load local storage state + subscribe to Supabase Auth
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setIsMounted(true);
+      setNowMs(Date.now());
+      try {
+        const savedCrm = localStorage.getItem("leadflow_crm_leads");
+        if (savedCrm) {
+          const parsed = JSON.parse(savedCrm);
+          if (Array.isArray(parsed)) setCrmLeads(parsed);
+        }
+        const savedKeys = localStorage.getItem("leadflow_apify_keys");
+        if (savedKeys) {
+          const parsed = JSON.parse(savedKeys);
+          if (Array.isArray(parsed)) setCustomKeys(parsed);
+        }
+        const savedCalled = localStorage.getItem("leadflow_called_ids");
+        if (savedCalled) {
+          const parsed = JSON.parse(savedCalled);
+          if (Array.isArray(parsed)) setCalledIds(new Set(parsed));
+        }
+        const savedStarred = localStorage.getItem("leadflow_starred_ids");
+        if (savedStarred) {
+          const parsed = JSON.parse(savedStarred);
+          if (Array.isArray(parsed)) setStarredIds(new Set(parsed));
+        }
+        const savedOverrides = localStorage.getItem("leadflow_template_overrides_v1");
+        if (savedOverrides) {
+          const parsed = JSON.parse(savedOverrides);
+          if (parsed && typeof parsed === "object") setLeadTemplateOverrides(parsed);
+        }
+        setOfferConfig(loadOfferSettings());
+      } catch {}
+    });
+
+    fetch("/api/keys")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { totalConfigured?: number } | null) => {
+        if (data && typeof data.totalConfigured === "number") {
+          setTotalKeysConfigured(Math.max(1, data.totalConfigured));
+        }
+      })
+      .catch(() => {});
+
+    if (isSupabaseConfigured) {
+      getCurrentUser().then((user) => {
+        setAuthUser(user);
+        if (user) hydrateFromSupabase();
+        else router.replace("/login");
+      });
+
+      const unsub = subscribeAuthChanges((event, user) => {
+        setAuthUser(user);
+        if (user && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED")) {
+          hydrateFromSupabase();
+        } else if (event === "SIGNED_OUT") {
+          setCrmLeads([]);
+          router.replace("/login");
+          router.refresh();
+        }
+      });
+
+      return () => {
+        cancelAnimationFrame(raf);
+        unsub();
+      };
+    }
+
+    return () => cancelAnimationFrame(raf);
+  }, [hydrateFromSupabase, router]);
+
+  // Persist local cache & template overrides cleanly
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
+      localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
+      localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
+      localStorage.setItem("leadflow_template_overrides_v1", JSON.stringify(leadTemplateOverrides));
+      saveOfferSettings(offerConfig);
+    } catch {}
+  }, [isMounted, crmLeads, calledIds, starredIds, leadTemplateOverrides, offerConfig]);
+
+  // GSAP subtle entrance
+  useEffect(() => {
+    if (!isMounted || !containerRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        ".scrape-card",
+        { y: 14, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.4, stagger: 0.05, ease: "power3.out", clearProps: "transform" }
+      );
+    }, containerRef);
+    return () => ctx.revert();
+  }, [isMounted]);
+
+  // Derived Scrape History Batches & Filter Options
+  const batches = useMemo(() => deriveScrapeBatches(crmLeads), [crmLeads]);
+
+  const activeBatch = useMemo(
+    () => batches.find((b) => b.key === activeBatchKey) ?? null,
+    [batches, activeBatchKey]
+  );
+
+  const uniqueCities = useMemo(() => {
+    const s = new Set<string>();
+    crmLeads.forEach((l) => l.city?.trim() && s.add(l.city.trim()));
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [crmLeads]);
+
+  const visibleLeads = useMemo(() => {
+    const batchIdSet = activeBatch ? new Set(activeBatch.leadIds) : null;
+    const q = searchFilter.trim().toLowerCase();
+
+    const rows = crmLeads
+      .map((crm) => {
+        const scraped = crmToScrapedLead(crm);
+        const nicheCategory = classifyNiche(
+          crm._category || crm.niche,
+          crm.business_name,
+          `${crm.niche} ${crm.city}`
+        );
+        return { crm, scraped, nicheCategory, opportunity: computeOpportunity(scraped) };
+      })
+      .filter(({ crm, scraped, nicheCategory }) => {
+        if (batchIdSet && !batchIdSet.has(crm.id)) return false;
+        if (cityFilter !== "all" && crm.city.trim().toLowerCase() !== cityFilter.toLowerCase()) {
+          return false;
+        }
+        if (nicheFilter !== "all" && nicheCategory !== nicheFilter) return false;
+
+        if (statusFilter === "pending" && crm.msg_sent) return false;
+        if (statusFilter === "msg_sent" && !crm.msg_sent) return false;
+        if (statusFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
+        if (statusFilter === "replied" && !crm.replied) return false;
+        if (statusFilter === "demo_sent" && !crm.demo_sent) return false;
+        if (statusFilter === "delivered" && !crm.delivered) return false;
+
+        if (!q) return true;
+        return (
+          crm.business_name.toLowerCase().includes(q) ||
+          crm.city.toLowerCase().includes(q) ||
+          crm.niche.toLowerCase().includes(q) ||
+          scraped.phone.toLowerCase().includes(q) ||
+          crm.notes.toLowerCase().includes(q)
+        );
+      });
+
+    rows.sort((a, b) => {
+      if (sortBy === "business_name") {
+        return a.crm.business_name.localeCompare(b.crm.business_name);
+      }
+      if (sortBy === "city") {
+        return a.crm.city.localeCompare(b.crm.city) || a.crm.business_name.localeCompare(b.crm.business_name);
+      }
+      if (sortBy === "niche") {
+        return a.nicheCategory.localeCompare(b.nicheCategory) || a.crm.business_name.localeCompare(b.crm.business_name);
+      }
+      const ta = a.crm.created_at || a.crm.last_updated || "";
+      const tb = b.crm.created_at || b.crm.last_updated || "";
+      return tb.localeCompare(ta);
+    });
+
+    return rows;
+  }, [crmLeads, activeBatch, searchFilter, cityFilter, nicheFilter, statusFilter, sortBy, nowMs]);
+
+  function flashSync(text: string) {
+    setSyncBadgeText(text);
+    setTimeout(() => setSyncBadgeText((prev) => (prev === text ? null : prev)), 3500);
+  }
+
+  function updateLocalLead(id: string, patch: Partial<CRMLead>) {
+    const now = new Date().toISOString();
+    setCrmLeads((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, ...patch, last_updated: now } : l))
+    );
+    setSelectedCrmLead((prev) =>
+      prev && prev.id === id ? { ...prev, ...patch, last_updated: now } : prev
+    );
+  }
+
+  async function handleRunScraper(e: React.FormEvent) {
+    e.preventDefault();
+    const rawQuery = queryText.trim();
+    const rawCity = cityInput.trim();
+    const combinedQuery =
+      rawQuery && rawCity && !rawQuery.toLowerCase().includes(rawCity.toLowerCase())
+        ? `${rawQuery} in ${rawCity}`
+        : rawQuery || rawCity;
+
+    if (!combinedQuery) {
+      setScrapeError("Enter a business niche/query or city to scrape.");
+      return;
+    }
+
+    setIsScraping(true);
+    setScrapeError(null);
+    setScrapeNotice(null);
+
+    try {
+      const response = await fetch("/api/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          searchQuery: combinedQuery,
+          maxResults: Number.isFinite(maxResults) && maxResults > 0 ? maxResults : 20,
+          customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+        }),
+      });
+      const data = (await response.json()) as ScrapeResponseBody;
+      if (!response.ok) {
+        throw new Error(data.error || `Scraper failed (${response.status})`);
+      }
+
+      const existingScraped = crmLeads.map(crmToScrapedLead);
+      const { added, skippedCount } = deduplicateScrapedLeads(
+        data.leads,
+        existingScraped,
+        crmLeads
+      );
+
+      if (added.length > 0) {
+        const now = new Date().toISOString();
+        const freshCRM: CRMLead[] = added.map((l) => {
+          const item = scrapedToCRM(l, combinedQuery);
+          if (rawCity) item.city = rawCity;
+          if (nichePreset !== "all") {
+            item.niche = getNicheMeta(nichePreset).label;
+          }
+          item.created_at = now;
+          return item;
+        });
+
+        setCrmLeads((prev) => [...freshCRM, ...prev]);
+
+        if (isSupabaseConfigured) {
+          const sbRes = await upsertLeadsToSupabase(freshCRM);
+          if (sbRes.error) {
+            flashSync(`Saved locally (${sbRes.error})`);
+          } else {
+            flashSync(
+              `Saved ${sbRes.inserted} to Supabase${sbRes.skipped ? ` (${sbRes.skipped} dupes)` : ""}`
+            );
+          }
+        }
+      }
+
+      setScrapeNotice(
+        skippedCount > 0
+          ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates`
+          : `Added ${added.length} new leads to workspace`
+      );
+      setActiveBatchKey(null);
+      if (rawCity) setCityFilter("all");
+      if (nichePreset !== "all") setNicheFilter(nichePreset);
+    } catch (err) {
+      setScrapeError(err instanceof Error ? err.message : "Failed to scrape leads.");
+    } finally {
+      setIsScraping(false);
+    }
+  }
+
+  async function handleToggleStage(lead: ScrapedLead, field: CRMCheckField) {
+    const existing = crmLeads.find((c) => c.id === lead.id);
+    if (!existing) return;
+    const nextVal = !existing[field];
+    const now = new Date().toISOString();
+    const patch: Partial<CRMLead> = {
+      [field]: nextVal,
+      last_updated: now,
+      ...(field === "msg_sent" && nextVal && !existing.msg_sent_at ? { msg_sent_at: now } : {}),
+    };
+    const updated: CRMLead = { ...existing, ...patch };
+    updateLocalLead(existing.id, patch);
+    const res = await upsertSingleLeadToSupabase(updated);
+    if (res.ok) flashSync("Synced stage");
+  }
+
+  async function handleSaveNotes(lead: ScrapedLead, notes: string) {
+    const existing = crmLeads.find((c) => c.id === lead.id);
+    if (!existing) return;
+    const patch: Partial<CRMLead> = { notes, last_updated: new Date().toISOString() };
+    const updated: CRMLead = { ...existing, ...patch };
+    updateLocalLead(existing.id, patch);
+    const res = await upsertSingleLeadToSupabase(updated);
+    if (res.ok) flashSync("Saved note");
+  }
+
+  function handleDirectCall(lead: ScrapedLead) {
+    setCalledIds((prev) => new Set([...prev, lead.id]));
+    const existing = crmLeads.find((c) => c.id === lead.id);
+    if (!existing) return;
+    const updatedNotes = upsertNoteTag(existing.notes || buildLeadNotes(lead), "Call", "Dialed");
+    const updated: CRMLead = {
+      ...existing,
+      notes: updatedNotes,
+      last_updated: new Date().toISOString(),
+    };
+    updateLocalLead(existing.id, { notes: updatedNotes });
+    upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Logged call"));
+  }
+
+  async function handleSendWhatsApp(
+    lead: ScrapedLead,
+    mode: "desktop" | "web",
+    customMessage?: string,
+    explicitOfferLabel?: string
+  ) {
+    const existing = crmLeads.find((c) => c.id === lead.id);
+    const niche = classifyNiche(
+      existing?._category || existing?.niche || lead.category,
+      lead.title,
+      existing?.city
+    );
+    const nicheLabel = getNicheMeta(niche).label;
+    const override = leadTemplateOverrides[lead.id];
+    // On /scrape outreach, default to cold message strictly matched to category
+    const resolved = resolveLeadOutreach(niche, offerConfig, "cold", override);
+    const resolvedLabel = explicitOfferLabel || resolved.offerLabel;
+
+    const demoLink = buildLeadDemoLink(
+      resolved.demoBaseUrl,
+      niche,
+      lead.title,
+      existing?.city || "",
+      nicheLabel
+    );
+
+    const msg =
+      customMessage ??
+      renderPitchMessage(
+        resolved.template,
+        lead.title,
+        existing?.city || "",
+        lead,
+        demoLink,
+        { upiId: offerConfig.upiId }
+      );
+
+    const url =
+      mode === "desktop"
+        ? buildWhatsAppDesktopUrl(lead.whatsappPhone, msg)
+        : buildWhatsAppWebUrl(lead.whatsappPhone, msg);
+
+    if (existing) {
+      const now = new Date().toISOString();
+      const updatedNotes = upsertNoteTag(existing.notes || buildLeadNotes(lead), "Offer", resolvedLabel);
+      const updated: CRMLead = {
+        ...existing,
+        msg_sent: true,
+        notes: updatedNotes,
+        msg_sent_at: existing.msg_sent_at || now,
+        last_updated: now,
+      };
+      updateLocalLead(existing.id, {
+        msg_sent: true,
+        notes: updatedNotes,
+        msg_sent_at: updated.msg_sent_at,
+      });
+      upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Synced outreach"));
+    }
+
+    if (mode === "desktop") {
+      setTimeout(() => {
+        window.location.href = url;
+      }, 60);
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function handleSendQuote(
+    lead: ScrapedLead,
+    quoteMessage: string,
+    total: number,
+    summary: string
+  ) {
+    const existing = crmLeads.find((c) => c.id === lead.id);
+    const url = buildWhatsAppWebUrl(lead.whatsappPhone, quoteMessage);
+    if (existing) {
+      const now = new Date().toISOString();
+      const updatedNotes = upsertNoteTag(
+        existing.notes || buildLeadNotes(lead),
+        "Quote",
+        `₹${total.toLocaleString("en-IN")} · ${summary}`
+      );
+      const updated: CRMLead = {
+        ...existing,
+        msg_sent: true,
+        demo_sent: true,
+        quote_amount: total,
+        notes: updatedNotes,
+        msg_sent_at: existing.msg_sent_at || now,
+        last_updated: now,
+      };
+      updateLocalLead(existing.id, updated);
+      upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Synced quote"));
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleAddSingleKey() {
+    const trimmed = keyInputText.trim();
+    if (!trimmed) return;
+    setIsValidatingKey(true);
+    setKeyValidationStatus("Validating key...");
+    try {
+      const res = await fetch("/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: trimmed }),
+      });
+      const data = (await res.json()) as { valid: boolean; username?: string; error?: string };
+      if (!res.ok || !data.valid) {
+        setKeyValidationStatus(`Invalid key: ${data.error || "Unauthorized"}`);
+      } else {
+        const next = Array.from(new Set([...customKeys, trimmed]));
+        setCustomKeys(next);
+        localStorage.setItem("leadflow_apify_keys", JSON.stringify(next));
+        setKeyInputText("");
+        setKeyValidationStatus(`Verified (${data.username || "active"})`);
+        setTimeout(() => setKeyValidationStatus(null), 3000);
+      }
+    } catch {
+      setKeyValidationStatus("Validation failed");
+    } finally {
+      setIsValidatingKey(false);
+    }
+  }
+
+  function handleExportVisibleVcf(platform: VcfPlatform) {
+    if (visibleLeads.length === 0) return;
+    const scrapedList = visibleLeads.map((v) => v.scraped);
+    const loc = cityFilter !== "all" ? cityFilter : cityInput.trim() || "Local";
+    downloadVcf(scrapedList, loc, platform);
+  }
+
+  async function handleSignOut() {
+    await signOutUser();
+    setAuthUser(null);
+    setCrmLeads([]);
+    router.replace("/login");
+    router.refresh();
+  }
+
+  const drawerLeadScraped = selectedCrmLead ? crmToScrapedLead(selectedCrmLead) : null;
+  const drawerNicheCategory: NicheCategory = selectedCrmLead
+    ? classifyNiche(
+        selectedCrmLead._category || selectedCrmLead.niche,
+        selectedCrmLead.business_name,
+        selectedCrmLead.city
+      )
+    : "other";
+
+  return (
+    <div
+      ref={containerRef}
+      className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-2 sm:p-4 lg:p-6"
+    >
+      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1460px] flex-col overflow-hidden rounded-[22px] bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:rounded-[30px] lg:flex-row">
+        {/* LEFT SOFT STONE NAVIGATION SIDEBAR */}
+        <aside className="flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2] bg-[#F7F8F9] lg:w-[224px] lg:border-r lg:border-b-0">
+          <div>
+            <div className="flex items-center justify-between px-5 pt-5 pb-3 lg:flex-col lg:items-center lg:pt-7 lg:pb-6">
+              <Link
+                href="/"
+                className="flex items-center gap-2.5 lg:flex-col lg:gap-1.5"
+                title="Back to LeadFlow Overview"
+              >
+                <span className="flex items-center -space-x-1.5" aria-hidden="true">
+                  <span className="h-5 w-5 rounded-full bg-[#F5C954]" />
+                  <span className="h-5 w-5 rounded-full bg-[#1D1E22]" />
+                </span>
+                <span className="text-base font-extrabold tracking-tight text-[#1D1E22]">
+                  LeadFlow
+                </span>
+              </Link>
+
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs lg:hidden"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+              </Link>
+            </div>
+
+            <nav
+              className="flex items-center gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-col lg:items-stretch lg:gap-1.5 lg:px-0 lg:py-2"
+              aria-label="Scrape navigation"
+            >
+              <Link
+                href="/"
+                className="flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+              >
+                <Home className="h-4 w-4 shrink-0" />
+                <span>Overview</span>
+              </Link>
+
+              <div className="relative flex shrink-0 items-center gap-3 rounded-xl bg-[#ECEEF1] px-3.5 py-2.5 text-[13px] font-bold text-[#1D1E22] lg:mx-3 lg:px-4">
+                <span
+                  aria-hidden="true"
+                  className="hidden lg:block absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
+                />
+                <Compass className="h-4 w-4 shrink-0" />
+                <span>Scrape Leads</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsOfferDrawerOpen(true)}
+                className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+              >
+                <Layers className="h-4 w-4 shrink-0" />
+                <span>Category Templates</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsKeyModalOpen(true)}
+                className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+              >
+                <Key className="h-4 w-4 shrink-0" />
+                <span>API Keys ({totalKeysConfigured + customKeys.length})</span>
+              </button>
+            </nav>
+          </div>
+
+          <div className="hidden lg:flex flex-col gap-2 px-5 pb-6 pt-4">
+            <div className="rounded-2xl bg-white p-3.5 text-xs shadow-xs">
+              <p className="truncate font-bold text-[#1D1E22]">
+                {String(authUser?.user_metadata?.full_name || authUser?.email || "Local Workspace")}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                {isSupabaseConfigured ? "Supabase Sync Active" : "Local Mode"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518]"
+            >
+              <LogOut className="h-3.5 w-3.5 text-[#F7D774]" />
+              Sign Out
+            </button>
+          </div>
+        </aside>
+
+        {/* MAIN SCRAPE WORKSPACE */}
+        <main className="flex min-w-0 flex-1 flex-col gap-5 bg-white p-4 sm:gap-6 sm:p-6 lg:p-8">
+          {/* Header */}
+          <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-[#1D1E22] sm:text-[26px]">
+                Scrape New Leads
+              </h1>
+              <p className="mt-0.5 text-xs font-medium text-slate-400">
+                {crmLeads.length} leads synced · {batches.length} past scrape batches · Auto Smart QR rules enabled
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={hydrateFromSupabase}
+                disabled={isSyncing}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3.5 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+                <span>{syncBadgeText || (isSyncing ? "Syncing..." : "Refresh Supabase")}</span>
+              </button>
+
+              {visibleLeads.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleExportVisibleVcf("apple")}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F7D774] px-3.5 text-xs font-bold text-[#1D1E22] transition hover:brightness-95"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export .vcf ({visibleLeads.length})
+                </button>
+              )}
+
+              <Link
+                href="/"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Dashboard
+              </Link>
+            </div>
+          </header>
+
+          {/* Status Notices */}
+          {scrapeError && (
+            <div className="rounded-2xl bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+              {scrapeError}
+            </div>
+          )}
+          {scrapeNotice && (
+            <div className="flex items-center justify-between rounded-2xl bg-[#E9F7EF] px-4 py-3 text-xs font-bold text-[#14532D]">
+              <span>{scrapeNotice}</span>
+              <button
+                type="button"
+                onClick={() => setScrapeNotice(null)}
+                className="cursor-pointer rounded-full px-2 py-0.5 text-[11px] hover:bg-white/60"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* TOP SPLIT: SCRAPER FORM + SCRAPE HISTORY */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Scraper Form Card */}
+            <form
+              onSubmit={handleRunScraper}
+              className="scrape-card lg:col-span-7 flex flex-col justify-between gap-4 rounded-[22px] border border-[#E6E8EC] bg-[#FAFBFB] p-5"
+            >
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#1D1E22]">New Google Maps Scrape</h2>
+                  <span className="rounded-full bg-[#CEDCEB] px-2.5 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                    Deduplicates automatically
+                  </span>
+                </div>
+
+                {/* Category / Niche Selector Pills */}
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Business Niche / Category
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setNichePreset("all")}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        nichePreset === "all"
+                          ? "bg-[#1D1E22] text-white"
+                          : "bg-white text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
+                      }`}
+                    >
+                      Auto-Detect
+                    </button>
+                    {NICHE_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setNichePreset(cat.id)}
+                        className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                          nichePreset === cat.id
+                            ? "border-[#1D1E22] bg-[#1D1E22] text-white"
+                            : `${cat.badgeClass} opacity-90 hover:opacity-100`
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Query + City + Result Limit */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-5 space-y-1">
+                    <label htmlFor="scrape-query" className="block text-xs font-semibold text-[#1D1E22]">
+                      Niche / Search Term
+                    </label>
+                    <input
+                      id="scrape-query"
+                      type="text"
+                      value={queryText}
+                      onChange={(e) => setQueryText(e.target.value)}
+                      placeholder="e.g. clothing stores, cafes..."
+                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4 space-y-1">
+                    <label htmlFor="scrape-city" className="block text-xs font-semibold text-[#1D1E22]">
+                      City / Area
+                    </label>
+                    <input
+                      id="scrape-city"
+                      type="text"
+                      value={cityInput}
+                      onChange={(e) => setCityInput(e.target.value)}
+                      placeholder="e.g. Jaipur"
+                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3 space-y-1">
+                    <label htmlFor="scrape-limit" className="block text-xs font-semibold text-[#1D1E22]">
+                      Max Leads (1–500)
+                    </label>
+                    <input
+                      id="scrape-limit"
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={maxResults}
+                      onChange={(e) =>
+                        setMaxResults(Math.min(500, Math.max(1, Number(e.target.value) || 20)))
+                      }
+                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-xs font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PRESET_LIMITS.map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setMaxResults(num)}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                        maxResults === num
+                          ? "bg-[#1D1E22] text-white"
+                          : "bg-white text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
+                      }`}
+                    >
+                      {num}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isScraping || (!queryText.trim() && !cityInput.trim())}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#222428] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#141518] disabled:opacity-45"
+                >
+                  <Compass className={`h-3.5 w-3.5 text-[#F7D774] ${isScraping ? "animate-spin" : ""}`} />
+                  {isScraping ? "Scraping Google Maps..." : "Run Scrape & Save"}
+                </button>
+              </div>
+            </form>
+
+            {/* Scrape History Card */}
+            <div className="scrape-card lg:col-span-5 flex flex-col rounded-[22px] border border-[#E6E8EC] bg-white p-5">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <History className="h-4 w-4 text-[#1D1E22]" />
+                  <h2 className="text-sm font-bold text-[#1D1E22]">Scrape History</h2>
+                </div>
+                {activeBatchKey ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveBatchKey(null)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F7D774] px-2.5 py-1 text-[11px] font-bold text-[#1D1E22]"
+                  >
+                    <RotateCcw className="h-3 w-3" /> All Leads
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-medium text-slate-400">
+                    Click a batch to inspect
+                  </span>
+                )}
+              </div>
+
+              {batches.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#FAFBFB] p-6 text-center">
+                  <CalendarClock className="mb-2 h-6 w-6 text-slate-300" />
+                  <p className="text-xs font-semibold text-[#1D1E22]">No scrape batches yet</p>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Run your first scrape on the left to build your batch history.
+                  </p>
+                </div>
+              ) : (
+                <div
+                  data-lenis-prevent
+                  className="max-h-[250px] space-y-2 overflow-y-auto pr-1"
+                >
+                  {batches.map((b) => {
+                    const selected = activeBatchKey === b.key;
+                    const meta = getNicheMeta(b.nicheCategory);
+                    const dateText =
+                      isMounted && b.timestamp
+                        ? new Date(b.timestamp).toLocaleString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "Synced";
+
+                    return (
+                      <button
+                        key={b.key}
+                        type="button"
+                        onClick={() =>
+                          setActiveBatchKey(selected ? null : b.key)
+                        }
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border p-3 text-left transition ${
+                          selected
+                            ? "border-[#1D1E22] bg-[#FAF4E6]"
+                            : "border-[#ECEEF2] bg-[#FAFBFB] hover:bg-white"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-[#1D1E22]">
+                              {b.city}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                            >
+                              {b.nicheLabel}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[10px] font-medium text-slate-400">{dateText}</p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-white px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#1D1E22] ring-1 ring-[#E5E7EB]">
+                          {b.count} leads
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* FILTER, SORT & OUTREACH WORKSPACE */}
+          <section className="space-y-3 rounded-[22px] border border-[#ECEEF2] bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="text-base font-bold text-[#1D1E22]">
+                  {activeBatch
+                    ? `Batch: ${activeBatch.city} · ${activeBatch.nicheLabel}`
+                    : "All Scraped & Synced Leads"}
+                </h2>
+                <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
+                  {visibleLeads.length} shown
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchFilter}
+                    onChange={(e) => setSearchFilter(e.target.value)}
+                    placeholder="Search leads..."
+                    className="w-44 rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25"
+                  />
+                </div>
+
+                <select
+                  value={cityFilter}
+                  onChange={(e) => setCityFilter(e.target.value)}
+                  className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  aria-label="Filter by city"
+                >
+                  <option value="all">All Cities ({uniqueCities.length})</option>
+                  {uniqueCities.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={nicheFilter}
+                  onChange={(e) => setNicheFilter(e.target.value as NicheFilter)}
+                  className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  aria-label="Filter by niche"
+                >
+                  <option value="all">All Niches</option>
+                  {NICHE_CATEGORIES.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as ScrapeStatusFilter)}
+                  className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  aria-label="Filter by outreach status"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="msg_sent">Msg Sent</option>
+                  <option value="followup_due">48h Follow-Up Due</option>
+                  <option value="replied">Replied</option>
+                  <option value="demo_sent">Demo Sent</option>
+                  <option value="delivered">Delivered</option>
+                </select>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as ScrapeSortField)}
+                  className="rounded-full bg-[#CEDCEB]/65 px-3 py-1.5 text-xs font-bold text-[#1D1E22] outline-none"
+                  aria-label="Sort leads"
+                >
+                  <option value="newest">Sort: Newest</option>
+                  <option value="business_name">Sort: Business Name</option>
+                  <option value="city">Sort: City</option>
+                  <option value="niche">Sort: Niche</option>
+                </select>
+              </div>
+            </div>
+
+            {visibleLeads.length === 0 ? (
+              <div className="rounded-2xl bg-[#FAFBFB] p-10 text-center">
+                <p className="text-sm font-semibold text-[#1D1E22]">No leads match your filters</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Run a scrape above or reset your batch/city/niche filters.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#F3F4F6]">
+                {visibleLeads.map(({ crm, scraped, nicheCategory, opportunity }) => {
+                  const nicheMeta = getNicheMeta(nicheCategory);
+                  const override = leadTemplateOverrides[crm.id];
+                  const resolvedCold = resolveLeadOutreach(
+                    nicheCategory,
+                    offerConfig,
+                    "cold",
+                    override
+                  );
+                  const isCalled = calledIds.has(crm.id);
+                  const telUrl = buildTelUrl(scraped.phone, scraped.whatsappPhone);
+                  const monogram = crm.business_name.trim().slice(0, 2).toUpperCase() || "LD";
+
+                  return (
+                    <div
+                      key={crm.id}
+                      onClick={() => {
+                        setOpenDrawerInOverride(false);
+                        setSelectedCrmLead(crm);
+                      }}
+                      className="flex cursor-pointer flex-col gap-3 rounded-xl px-2.5 py-3 transition hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] font-mono text-xs font-bold text-[#1D1E22]">
+                          {monogram}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-sm font-semibold text-[#1D1E22]">
+                              {crm.business_name}
+                            </p>
+                            <span
+                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
+                            >
+                              {nicheMeta.shortLabel}
+                            </span>
+                            <span className="shrink-0 rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {crm.city || "Local"}
+                            </span>
+                            {override && (
+                              <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                Override
+                              </span>
+                            )}
+                            {opportunity.needsReviewQr && (
+                              <span className="shrink-0 rounded-full bg-[#FAF4E6] px-2 py-0.5 text-[10px] font-semibold text-[#78350F]">
+                                Needs Review QR
+                              </span>
+                            )}
+                            {typeof scraped.rating === "number" && (
+                              <span className="inline-flex items-center gap-0.5 font-mono text-[11px] font-semibold text-amber-600">
+                                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                {scraped.rating.toFixed(1)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-slate-400">
+                            {override
+                              ? `Template Override Active (${resolvedCold.offerLabel})`
+                              : nicheCategory === "hospitality"
+                              ? "Auto Cold: Café Menu + QR Review"
+                              : "Auto Cold: All-in-One Smart QR + Shared QR Link"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div
+                        className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex flex-wrap items-center gap-1">
+                          {ROW_STAGES.map((stage) => {
+                            const active = Boolean(crm[stage.key]);
+                            return (
+                              <button
+                                key={stage.key}
+                                type="button"
+                                onClick={() => handleToggleStage(scraped, stage.key)}
+                                className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
+                                  active
+                                    ? stage.activeCls
+                                    : "bg-[#F3F4F6] text-slate-500 hover:bg-[#E7E9EE]"
+                                }`}
+                              >
+                                {stage.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
+                            {scraped.phone}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(scraped.phone).catch(() => {});
+                              setCopiedId(crm.id);
+                              setTimeout(() => setCopiedId(null), 1200);
+                            }}
+                            className="rounded-full p-1 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
+                            title="Copy phone"
+                          >
+                            {copiedId === crm.id ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenDrawerInOverride(true);
+                              setSelectedCrmLead(crm);
+                            }}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              override
+                                ? "bg-[#F7D774] text-[#1D1E22]"
+                                : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                            }`}
+                          >
+                            <SlidersHorizontal className="h-3 w-3" />
+                            {override ? "Overridden" : "Override"}
+                          </button>
+
+                          <a
+                            href={telUrl}
+                            onClick={() => handleDirectCall(scraped)}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                              isCalled
+                                ? "bg-[#E9F7EF] text-[#14532D]"
+                                : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
+                            }`}
+                          >
+                            <PhoneCall className="h-3 w-3" />
+                            {isCalled ? "Called" : "Call"}
+                          </a>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSendWhatsApp(scraped, "desktop")}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
+                              crm.msg_sent
+                                ? "bg-[#E9F7EF] text-[#14532D]"
+                                : "bg-[#222428] text-white hover:bg-[#141518]"
+                            }`}
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            {crm.msg_sent ? "Sent" : "WA Cold"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
+
+      {/* SHARED LEAD DRAWER (Defaults to Cold Message on /scrape + Override Controls) */}
+      <LeadDrawer
+        key={`${selectedCrmLead?.id ?? "none"}-${openDrawerInOverride ? "ovr" : "auto"}`}
+        lead={drawerLeadScraped}
+        serialName={
+          selectedCrmLead
+            ? buildSequentialContactName(
+                selectedCrmLead.business_name,
+                selectedCrmLead.city || "Local",
+                1
+              )
+            : ""
+        }
+        nicheCategory={drawerNicheCategory}
+        crmLead={selectedCrmLead ?? undefined}
+        location={selectedCrmLead?.city || ""}
+        offerConfig={offerConfig}
+        templateOverride={selectedCrmLead ? leadTemplateOverrides[selectedCrmLead.id] : undefined}
+        initialOverrideOpen={openDrawerInOverride}
+        defaultScriptStage="cold"
+        isStarred={selectedCrmLead ? starredIds.has(selectedCrmLead.id) : false}
+        isCalled={selectedCrmLead ? calledIds.has(selectedCrmLead.id) : false}
+        isFollowUpDueLead={selectedCrmLead ? isFollowUpDue(selectedCrmLead, nowMs) : false}
+        onToggleStar={(id) =>
+          setStarredIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          })
+        }
+        onDirectCall={handleDirectCall}
+        onSetTemplateOverride={(leadId, nextOverride) => {
+          setLeadTemplateOverrides((prev) => {
+            const copy = { ...prev };
+            if (!nextOverride) delete copy[leadId];
+            else copy[leadId] = nextOverride;
+            return copy;
+          });
+        }}
+        onClose={() => {
+          setSelectedCrmLead(null);
+          setOpenDrawerInOverride(false);
+        }}
+        onToggleStage={handleToggleStage}
+        onSaveNotes={handleSaveNotes}
+        onSendWhatsApp={handleSendWhatsApp}
+        onSendQuote={handleSendQuote}
+      />
+
+      <OfferSettingsDrawer
+        open={isOfferDrawerOpen}
+        onClose={() => setIsOfferDrawerOpen(false)}
+        config={offerConfig}
+        dailyLimit={dailyLimit}
+        batchSize={batchSize}
+        onChange={(next) => {
+          setOfferConfig(next);
+          saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
+            if (r.ok) flashSync("Saved rules");
+          });
+        }}
+        onBatchSettingsChange={(nextDaily, nextBatch) => {
+          setDailyLimit(nextDaily);
+          setBatchSize(nextBatch);
+          saveAgencySettingsToSupabase(offerConfig, nextDaily, nextBatch).then((r) => {
+            if (r.ok) flashSync("Saved limits");
+          });
+        }}
+      />
+
+      <KeyPoolModal
+        open={isKeyModalOpen}
+        onClose={() => setIsKeyModalOpen(false)}
+        keyInputText={keyInputText}
+        setKeyInputText={setKeyInputText}
+        isValidatingKey={isValidatingKey}
+        keyValidationStatus={keyValidationStatus}
+        customKeys={customKeys}
+        onAddSingleKey={handleAddSingleKey}
+        onRemoveCustomKey={(idx) => {
+          const next = customKeys.filter((_, i) => i !== idx);
+          setCustomKeys(next);
+          localStorage.setItem("leadflow_apify_keys", JSON.stringify(next));
+        }}
+      />
+    </div>
+  );
+}

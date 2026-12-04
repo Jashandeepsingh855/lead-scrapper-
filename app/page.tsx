@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -1098,14 +1099,13 @@ export default function LeadDashboardPage() {
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsScrapeModalOpen(true)}
+              <Link
+                href="/scrape"
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 py-2 text-xs font-semibold text-white lg:hidden"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Scrape
-              </button>
+              </Link>
             </div>
 
             {/* Navigation Items (Flush-Left Active Indicator + Subtle Pill) */}
@@ -1194,6 +1194,16 @@ export default function LeadDashboardPage() {
                   </button>
                 );
               })}
+
+              <Link
+                href="/scrape"
+                className="flex shrink-0 items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-500 transition-all hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+              >
+                <span className="flex items-center gap-3">
+                  <Compass className="h-4 w-4 shrink-0" />
+                  <span>Scrape Leads</span>
+                </span>
+              </Link>
             </nav>
           </div>
 
@@ -1206,13 +1216,12 @@ export default function LeadDashboardPage() {
             <p className="mt-0.5 text-[11px] font-medium text-slate-400 tabular-nums">
               {activeKeyInfo?.total ?? 1} active key{(activeKeyInfo?.total ?? 1) === 1 ? "" : "s"}
             </p>
-            <button
-              type="button"
-              onClick={() => setIsScrapeModalOpen(true)}
-              className="mt-3.5 w-full cursor-pointer rounded-full bg-[#222428] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
+            <Link
+              href="/scrape"
+              className="mt-3.5 w-full cursor-pointer rounded-full bg-[#222428] px-4 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
             >
-              Quick Scrape
-            </button>
+              Scrape New Leads
+            </Link>
           </div>
         </aside>
 
@@ -2448,13 +2457,12 @@ export default function LeadDashboardPage() {
               Send Next Pitch
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => setIsScrapeModalOpen(true)}
-              className="w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
+            <Link
+              href="/scrape"
+              className="block w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
             >
               Scrape New Leads
-            </button>
+            </Link>
           )}
 
           {leads.length > 0 && (

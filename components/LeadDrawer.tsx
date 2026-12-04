@@ -68,6 +68,7 @@ interface LeadDrawerProps {
   offerConfig: OfferSettingsConfig;
   templateOverride?: LeadTemplateOverride;
   initialOverrideOpen?: boolean;
+  defaultScriptStage?: ScriptStageId;
   isStarred: boolean;
   isCalled: boolean;
   isFollowUpDueLead: boolean;
@@ -100,6 +101,7 @@ export default function LeadDrawer({
   offerConfig,
   templateOverride,
   initialOverrideOpen = false,
+  defaultScriptStage = "initial",
   isStarred,
   isCalled,
   isFollowUpDueLead,
@@ -112,7 +114,7 @@ export default function LeadDrawer({
   onSendWhatsApp,
   onSendQuote,
 }: LeadDrawerProps) {
-  const initialStage: ScriptStageId = isFollowUpDueLead ? "followup_48h" : "initial";
+  const initialStage: ScriptStageId = isFollowUpDueLead ? "followup_48h" : defaultScriptStage;
   const initialResolved = resolveLeadOutreach(
     nicheCategory,
     offerConfig,

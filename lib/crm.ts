@@ -1,6 +1,6 @@
 import type { CRMLead, CRMStatusFilter } from "./crm-types";
 import type { ScrapedLead } from "./types";
-import { classifyNiche, getNicheMeta } from "./offers";
+import { classifyNiche, getNicheMeta, type NicheCategory } from "./offers";
 import { extractLocationFromQuery } from "./vcf";
 
 /** Build comprehensive notes string with address, rating, website */
@@ -49,6 +49,69 @@ export function scrapedToCRM(
     _website: lead.website,
     _address: lead.address,
   };
+}
+
+/** Convert a stored Supabase CRMLead back to ScrapedLead for shared drawers & outreach helpers */
+export function crmToScrapedLead(crm: CRMLead): ScrapedLead {
+  const digits = (crm._whatsappPhone || crm.contact || "").replace(/\D/g, "");
+  return {
+    id: crm.id,
+    title: crm.business_name,
+    phone: crm.contact || crm._whatsappPhone || "",
+    whatsappPhone: digits || crm.contact || "",
+    address: crm._address,
+    category: crm._category || crm.niche,
+    rating: crm._rating,
+    reviewsCount: crm._reviewsCount,
+    website: crm._website,
+    googleMapsUrl: crm._googleMapsUrl,
+  };
+}
+
+export interface ScrapeBatchSummary {
+  key: string;
+  city: string;
+  nicheLabel: string;
+  nicheCategory: NicheCategory;
+  timestamp: string;
+  count: number;
+  leadIds: string[];
+}
+
+/** Derive chronological Scrape History batches from Supabase CRM leads */
+export function deriveScrapeBatches(leads: CRMLead[]): ScrapeBatchSummary[] {
+  const buckets = new Map<string, ScrapeBatchSummary>();
+
+  for (const l of leads) {
+    const city = (l.city || "Local").trim();
+    const nicheLabel = (l.niche || "Other Businesses").trim();
+    const ts = l.created_at || l.last_updated || "";
+    const hourKey = ts ? ts.slice(0, 13) : "unknown";
+    const key = `${city.toLowerCase()}|${nicheLabel.toLowerCase()}|${hourKey}`;
+
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.leadIds.push(l.id);
+      if (ts && (!existing.timestamp || ts > existing.timestamp)) {
+        existing.timestamp = ts;
+      }
+    } else {
+      buckets.set(key, {
+        key,
+        city,
+        nicheLabel,
+        nicheCategory: classifyNiche(l._category || nicheLabel, l.business_name, `${nicheLabel} ${city}`),
+        timestamp: ts,
+        count: 1,
+        leadIds: [l.id],
+      });
+    }
+  }
+
+  return Array.from(buckets.values()).sort((a, b) =>
+    (b.timestamp || "").localeCompare(a.timestamp || "")
+  );
 }
 
 /** Convert a ScrapedLead into a full CRMLead ready for WhatsApp send and Supabase sync */

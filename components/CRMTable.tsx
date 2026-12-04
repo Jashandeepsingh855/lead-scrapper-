@@ -12,7 +12,7 @@ import {
   Star,
 } from "lucide-react";
 import type { CRMLead, CRMCheckField } from "@/lib/crm-types";
-import { countProgress, syncLeadToSheet } from "@/lib/crm";
+import { countProgress } from "@/lib/crm";
 import { upsertSingleLeadToSupabase } from "@/lib/supabase";
 import {
   buildTelUrl,
@@ -63,10 +63,7 @@ export default function CRMTable({
     const updated = { ...lead, ...patch };
     onUpdateLead(lead.id, patch);
     showSaved(lead.id);
-    await Promise.all([
-      upsertSingleLeadToSupabase(updated),
-      syncLeadToSheet(updated),
-    ]);
+    await upsertSingleLeadToSupabase(updated);
     onSynced?.();
   }
 
@@ -76,10 +73,7 @@ export default function CRMTable({
     const updated = { ...lead, ...patch };
     onUpdateLead(lead.id, patch);
     showSaved(lead.id);
-    await Promise.all([
-      upsertSingleLeadToSupabase(updated),
-      syncLeadToSheet(updated),
-    ]);
+    await upsertSingleLeadToSupabase(updated);
     onSynced?.();
   }
 

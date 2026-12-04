@@ -51,7 +51,7 @@ export function scrapedToCRM(
   };
 }
 
-/** Convert a ScrapedLead into a full CRMLead ready for WhatsApp send and Google Sheet sync */
+/** Convert a ScrapedLead into a full CRMLead ready for WhatsApp send and Supabase sync */
 export function scrapedToCRMLead(
   lead: ScrapedLead,
   location: string,
@@ -175,70 +175,4 @@ export function exportCSV(leads: CRMLead[], filename = "leadflow-export.csv") {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** Sync a single lead update to the Google Sheet via /api/leads with keepalive */
-export async function syncLeadToSheet(
-  lead: CRMLead
-): Promise<{ ok: boolean; action?: string; error?: string }> {
-  try {
-    const payload = {
-      action: "sync",
-      lead: {
-        id: lead.id,
-        business_name: lead.business_name,
-        city: lead.city,
-        niche: lead.niche,
-        contact: lead.contact,
-        msg_sent: Boolean(lead.msg_sent),
-        replied: Boolean(lead.replied),
-        demo_sent: Boolean(lead.demo_sent),
-        details_received: Boolean(lead.details_received),
-        in_progress: Boolean(lead.in_progress),
-        delivered: Boolean(lead.delivered),
-        notes: lead.notes || "",
-        msg_sent_at: lead.msg_sent_at || new Date().toISOString(),
-        last_updated: lead.last_updated || new Date().toISOString(),
-      },
-    };
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      keepalive: true,
-    });
-    const data = await res.json();
-    return { ok: res.ok && !data?.error, ...data };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Sync failed" };
-  }
-}
-
-/** Append an array of new leads to the Sheet (dedup handled server-side) */
-export async function appendLeadsToSheet(leads: CRMLead[]): Promise<void> {
-  try {
-    const sheetLeads = leads.map((l) => ({
-      id: l.id,
-      business_name: l.business_name,
-      city: l.city,
-      niche: l.niche,
-      contact: l.contact,
-      msg_sent: false,
-      replied: false,
-      demo_sent: false,
-      details_received: false,
-      in_progress: false,
-      delivered: false,
-      notes: l.notes || "",
-      msg_sent_at: "",
-    }));
-    await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "append", leads: sheetLeads }),
-      keepalive: true,
-    });
-  } catch {
-    // Silent
-  }
 }

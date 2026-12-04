@@ -350,7 +350,7 @@ export function buildQuoteMessage(
   return { message, total, summary };
 }
 
-/** Parse logged quote amount from Sheet notes (e.g. [Quote: ₹2,199 · ...]) */
+/** Parse logged quote amount from notes (e.g. [Quote: ₹2,199 · ...]) */
 export function parseQuoteAmountFromNotes(notes?: string): number {
   if (!notes) return 0;
   const match = notes.match(/\[Quote:\s*₹?([\d,]+)/i);
@@ -359,7 +359,7 @@ export function parseQuoteAmountFromNotes(notes?: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-/** Cleanly upsert metadata bracket tags (e.g. [Offer: ...], [Call: ...], [Quote: ...]) inside Sheet notes */
+/** Cleanly upsert metadata bracket tags (e.g. [Offer: ...], [Call: ...], [Quote: ...]) inside notes */
 export function upsertNoteTag(
   existingNotes: string,
   tagName: string,

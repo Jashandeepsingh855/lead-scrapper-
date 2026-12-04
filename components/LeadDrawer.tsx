@@ -363,11 +363,11 @@ export default function LeadDrawer({
           )}
         </div>
 
-        {/* Pipeline Stage Toggles (Syncs to Google Sheet) */}
+        {/* Pipeline Stage Toggles (Syncs to Supabase) */}
         <div className="mt-5 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Pipeline Stages (Google Sheet Sync)
+              Pipeline Stages (Supabase Sync)
             </span>
             {crmLead?.last_updated && (
               <span className="text-[11px] text-slate-400">Auto-syncs live</span>
@@ -408,11 +408,11 @@ export default function LeadDrawer({
               htmlFor="drawer-notes"
               className="text-xs font-bold uppercase tracking-wider text-slate-400"
             >
-              Lead Notes (Sheet Column L)
+              Lead Notes
             </label>
             {notesSaved && (
               <span className="rounded-full bg-[#E9F7EF] px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                Saved to Sheet ✓
+                Saved to Supabase ✓
               </span>
             )}
           </div>

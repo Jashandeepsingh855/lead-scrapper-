@@ -69,13 +69,11 @@ import {
   type OfferSettingsConfig,
 } from "@/lib/offers";
 import {
-  appendLeadsToSheet,
   buildLeadNotes,
   exportCSV,
   filterByStatus,
   scrapedToCRM,
   sortByLastUpdated,
-  syncLeadToSheet,
 } from "@/lib/crm";
 import {
   fetchLeadsFromSupabase,
@@ -154,14 +152,14 @@ export default function LeadDashboardPage() {
     rotationMessage?: string;
   } | null>(null);
 
-  // CRM & Google Sheets State
+  // CRM & Supabase Sync State
   const [crmLeads, setCrmLeads] = useState<CRMLead[]>([]);
   const [crmCityFilter, setCrmCityFilter] = useState<string>("all");
   const [crmStatusFilter, setCrmStatusFilter] = useState<CRMStatusFilter>("all");
   const [crmSearch, setCrmSearch] = useState<string>("");
   const [crmSortMode, setCrmSortMode] = useState<"recent" | "progress">("recent");
-  const [isSyncingSheet, setIsSyncingSheet] = useState(false);
-  const [sheetSyncStatus, setSheetSyncStatus] = useState<string | null>(null);
+  const [isSyncingDb, setIsSyncingDb] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [syncPulse, setSyncPulse] = useState(false);
 
   // Overview Interactions & Persistence
@@ -293,7 +291,7 @@ export default function LeadDashboardPage() {
     crmLeads,
   ]);
 
-  // Fetch initial Key Pool & Google Sheet leads
+  // Fetch initial Key Pool & Supabase leads + settings
   useEffect(() => {
     fetch("/api/keys")
       .then((res) => res.json())
@@ -306,23 +304,6 @@ export default function LeadDashboardPage() {
             keyRotated: prev?.keyRotated,
             rotationMessage: prev?.rotationMessage,
           }));
-        }
-      })
-      .catch(() => {});
-
-    fetch("/api/leads")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.leads && Array.isArray(data.leads) && data.leads.length > 0) {
-          setCrmLeads((prev) => {
-            const map = new Map<string, CRMLead>();
-            prev.forEach((l) => map.set(l.id || l.contact, l));
-            (data.leads as CRMLead[]).forEach((l) => {
-              const k = l.id || l.contact;
-              map.set(k, { ...(map.get(k) || {}), ...l });
-            });
-            return Array.from(map.values());
-          });
         }
       })
       .catch(() => {});
@@ -663,11 +644,8 @@ export default function LeadDashboardPage() {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       ...patch,
     };
-    const [sheetRes, sbRes] = await Promise.all([
-      syncLeadToSheet(fullRecord),
-      upsertSingleLeadToSupabase(fullRecord),
-    ]);
-    if (sheetRes.ok || sbRes.ok) triggerSyncPulse();
+    const sbRes = await upsertSingleLeadToSupabase(fullRecord);
+    if (sbRes.ok) triggerSyncPulse();
   }
 
   async function handleSaveNotes(lead: ScrapedLead, notes: string) {
@@ -678,11 +656,8 @@ export default function LeadDashboardPage() {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       ...patch,
     };
-    const [sheetRes, sbRes] = await Promise.all([
-      syncLeadToSheet(fullRecord),
-      upsertSingleLeadToSupabase(fullRecord),
-    ]);
-    if (sheetRes.ok || sbRes.ok) triggerSyncPulse();
+    const sbRes = await upsertSingleLeadToSupabase(fullRecord);
+    if (sbRes.ok) triggerSyncPulse();
   }
 
   function handleDirectCall(lead: ScrapedLead) {
@@ -704,11 +679,8 @@ export default function LeadDashboardPage() {
       last_updated: now,
     };
     handleUpdateCRMLead(lead.id, record, lead);
-    Promise.all([
-      syncLeadToSheet(record),
-      upsertSingleLeadToSupabase(record),
-    ]).then(([s, sb]) => {
-      if (s.ok || sb.ok) triggerSyncPulse();
+    upsertSingleLeadToSupabase(record).then((sb) => {
+      if (sb.ok) triggerSyncPulse();
     });
   }
 
@@ -764,11 +736,8 @@ export default function LeadDashboardPage() {
     };
 
     handleUpdateCRMLead(lead.id, record, lead);
-    Promise.all([
-      syncLeadToSheet(record),
-      upsertSingleLeadToSupabase(record),
-    ]).then(([s, sb]) => {
-      if (s.ok || sb.ok) triggerSyncPulse();
+    upsertSingleLeadToSupabase(record).then((sb) => {
+      if (sb.ok) triggerSyncPulse();
     });
 
     if (mode === "desktop") {
@@ -815,11 +784,8 @@ export default function LeadDashboardPage() {
     };
 
     handleUpdateCRMLead(lead.id, record, lead);
-    Promise.all([
-      syncLeadToSheet(record),
-      upsertSingleLeadToSupabase(record),
-    ]).then(([s, sb]) => {
-      if (s.ok || sb.ok) triggerSyncPulse();
+    upsertSingleLeadToSupabase(record).then((sb) => {
+      if (sb.ok) triggerSyncPulse();
     });
     window.open(url, "_blank", "noopener,noreferrer");
   }
@@ -877,17 +843,15 @@ export default function LeadDashboardPage() {
           setNicheFilter("all");
         }
         setCrmLeads((prev) => [...freshCRM, ...prev]);
-        Promise.all([
-          appendLeadsToSheet(freshCRM),
-          upsertLeadsToSupabase(freshCRM),
-        ]).then(([, sbRes]) => {
-          triggerSyncPulse();
-          const label = isSupabaseConfigured
-            ? `Synced ${sbRes.inserted} to Supabase${sbRes.skipped ? ` (${sbRes.skipped} dupes)` : ""} + Sheet`
-            : `Appended ${freshCRM.length} leads to Sheet`;
-          setSheetSyncStatus(label);
-          setTimeout(() => setSheetSyncStatus(null), 4000);
-        });
+        if (isSupabaseConfigured) {
+          upsertLeadsToSupabase(freshCRM).then((sbRes) => {
+            triggerSyncPulse();
+            setSyncStatus(
+              `Synced ${sbRes.inserted} to Supabase${sbRes.skipped ? ` (${sbRes.skipped} dupes)` : ""}`
+            );
+            setTimeout(() => setSyncStatus(null), 4000);
+          });
+        }
       }
 
       if (data.totalKeysConfigured) {
@@ -913,29 +877,21 @@ export default function LeadDashboardPage() {
     }
   }
 
-  async function handleManualSheetSync() {
-    setIsSyncingSheet(true);
-    setSheetSyncStatus(null);
+  async function handleManualSync() {
+    setIsSyncingDb(true);
+    setSyncStatus(null);
     try {
-      const [sheetResp, sbLeads] = await Promise.all([
-        fetch("/api/leads")
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        isSupabaseConfigured ? fetchLeadsFromSupabase().catch(() => null) : Promise.resolve(null),
-      ]);
-
-      const sheetList: CRMLead[] = Array.isArray(sheetResp?.leads) ? sheetResp.leads : [];
-      const sbList: CRMLead[] = Array.isArray(sbLeads) ? sbLeads : [];
-      if (sheetList.length === 0 && sbList.length === 0 && !isSupabaseConfigured && !sheetResp) {
-        throw new Error("Could not reach sync endpoints");
+      if (!isSupabaseConfigured) {
+        setSyncStatus("Add Supabase key in .env.local");
+        return;
       }
-
-      const combined = [...sheetList, ...sbList];
-      if (combined.length > 0) {
+      const sbLeads = await fetchLeadsFromSupabase();
+      if (!sbLeads) throw new Error("Could not reach Supabase");
+      if (sbLeads.length > 0) {
         setCrmLeads((prev) => {
           const map = new Map<string, CRMLead>();
           prev.forEach((l) => map.set(l.id || l.contact, l));
-          combined.forEach((l) => {
+          sbLeads.forEach((l) => {
             const k = l.id || l.contact;
             map.set(k, { ...(map.get(k) || {}), ...l });
           });
@@ -943,16 +899,12 @@ export default function LeadDashboardPage() {
         });
       }
       triggerSyncPulse();
-      setSheetSyncStatus(
-        isSupabaseConfigured
-          ? `Synced ${sbList.length} Supabase · ${sheetList.length} Sheet`
-          : `Synced ${sheetList.length} leads`
-      );
+      setSyncStatus(`Synced ${sbLeads.length} leads`);
     } catch (err) {
-      setSheetSyncStatus(err instanceof Error ? err.message : "Sync failed");
+      setSyncStatus(err instanceof Error ? err.message : "Sync failed");
     } finally {
-      setIsSyncingSheet(false);
-      setTimeout(() => setSheetSyncStatus(null), 3500);
+      setIsSyncingDb(false);
+      setTimeout(() => setSyncStatus(null), 3500);
     }
   }
 
@@ -1015,7 +967,7 @@ export default function LeadDashboardPage() {
   }
 
   function handleClearCRM() {
-    if (typeof window !== "undefined" && window.confirm("Clear local CRM cache? Your Google Sheet remains intact.")) {
+    if (typeof window !== "undefined" && window.confirm("Clear local CRM cache? Your Supabase database remains intact.")) {
       setCrmLeads([]);
       try {
         localStorage.removeItem("leadflow_crm_leads");
@@ -1284,21 +1236,25 @@ export default function LeadDashboardPage() {
               {/* Sync Bell Indicator */}
               <button
                 type="button"
-                onClick={handleManualSheetSync}
-                disabled={isSyncingSheet}
+                onClick={handleManualSync}
+                disabled={isSyncingDb}
                 title={
-                  sheetSyncStatus ||
-                  (isSupabaseConfigured ? "Sync Supabase + Google Sheets" : "Sync Google Sheets")
+                  syncStatus ||
+                  (isSupabaseConfigured ? "Sync with Supabase" : "Supabase key not configured yet")
                 }
-                aria-label="Manual sync"
+                aria-label="Manual Supabase sync"
                 className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition ${
                   syncPulse ? "bg-[#E9F7EF] text-emerald-700" : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
                 }`}
               >
-                <Bell className={`h-4 w-4 ${isSyncingSheet ? "animate-pulse" : ""}`} />
+                <Bell className={`h-4 w-4 ${isSyncingDb ? "animate-pulse" : ""}`} />
                 <span
                   className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
-                    isSyncingSheet || syncPulse ? "animate-ping bg-emerald-500" : "bg-emerald-500"
+                    isSyncingDb || syncPulse
+                      ? "animate-ping bg-emerald-500"
+                      : isSupabaseConfigured
+                      ? "bg-emerald-500"
+                      : "bg-amber-400"
                   }`}
                 />
               </button>
@@ -2217,19 +2173,21 @@ export default function LeadDashboardPage() {
 
             <button
               type="button"
-              onClick={handleManualSheetSync}
-              disabled={isSyncingSheet}
+              onClick={handleManualSync}
+              disabled={isSyncingDb}
               className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs transition hover:bg-[#FAFBFB]"
-              title="Click to sync workspace"
+              title="Click to sync with Supabase"
             >
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+              <CheckCircle2
+                className={`h-3.5 w-3.5 ${isSupabaseConfigured ? "text-emerald-500" : "text-amber-500"}`}
+              />
               <span className="max-w-[165px] truncate">
-                {sheetSyncStatus ||
-                  (isSyncingSheet
+                {syncStatus ||
+                  (isSyncingDb
                     ? "Syncing..."
                     : isSupabaseConfigured
-                    ? "Supabase + Sheet"
-                    : "Sheet Live")}
+                    ? "Supabase Live"
+                    : "Local Mode")}
               </span>
               <ChevronDown className="h-3 w-3 text-slate-400" />
             </button>

@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "LeadFlow | Local Lead Generation & Outreach Dashboard",
   description:
-    "Neo-fintech local business lead scraper and WhatsApp outreach dashboard with Apify multi-key rotation, dual VCF contact export, and live Google Sheets sync.",
+    "Local business lead scraper and WhatsApp outreach dashboard with Apify multi-key rotation, dual VCF contact export, and live Supabase sync.",
 };
 
 export default function RootLayout({

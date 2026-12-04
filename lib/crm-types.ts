@@ -1,4 +1,4 @@
-// CRM lead row stored in Supabase & Google Sheets
+// CRM lead row stored in Supabase
 export interface CRMLead {
   id: string;
   business_name: string;

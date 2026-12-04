@@ -313,11 +313,8 @@ export default function LeadDashboardClient({
       localStorage.setItem("leadflow_recent_searches", JSON.stringify(recentSearches));
       saveOfferSettings(offerConfig);
       if (leads.length > 0) localStorage.setItem("leadflow_saved_leads", JSON.stringify(leads));
-      else localStorage.removeItem("leadflow_saved_leads");
       if (scrapeStats) localStorage.setItem("leadflow_saved_stats", JSON.stringify(scrapeStats));
-      else localStorage.removeItem("leadflow_saved_stats");
       if (crmLeads.length > 0) localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
-      else localStorage.removeItem("leadflow_crm_leads");
     } catch {}
   }, [
     isMounted,
@@ -347,21 +344,16 @@ export default function LeadDashboardClient({
         setDailyLimit(settingsRes.dailyLimit);
         setBatchSize(settingsRes.batchSize);
       }
-      if (sbLeads) {
-        if (sbLeads.length === 0) {
-          setCrmLeads([]);
-          setLeads([]);
-        } else {
-          setCrmLeads((prev) => {
-            const map = new Map<string, CRMLead>();
-            prev.forEach((l) => map.set(l.id || l.contact, l));
-            sbLeads.forEach((l) => {
-              const k = l.id || l.contact;
-              map.set(k, { ...(map.get(k) || {}), ...l });
-            });
-            return Array.from(map.values());
+      if (sbLeads && sbLeads.length > 0) {
+        setCrmLeads((prev) => {
+          const map = new Map<string, CRMLead>();
+          prev.forEach((l) => map.set(l.id || l.contact, l));
+          sbLeads.forEach((l) => {
+            const k = l.id || l.contact;
+            map.set(k, { ...(map.get(k) || {}), ...l });
           });
-        }
+          return Array.from(map.values());
+        });
       }
     } catch {}
   }, []);

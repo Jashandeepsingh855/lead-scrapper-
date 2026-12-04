@@ -135,7 +135,10 @@ function rowToCRMLead(row: SupabaseLeadRow): CRMLead {
   };
 }
 
-function crmLeadToSupabasePayload(lead: CRMLead, userId: string): Record<string, unknown> {
+function crmLeadToSupabasePayload(
+  lead: CRMLead,
+  userId?: string
+): Record<string, unknown> {
   const contact = normalizePhoneKey(lead.contact || lead._whatsappPhone || "") || lead.contact;
   const quoteAmount =
     typeof lead.quote_amount === "number" && lead.quote_amount > 0
@@ -144,7 +147,7 @@ function crmLeadToSupabasePayload(lead: CRMLead, userId: string): Record<string,
 
   return {
     id: lead.id,
-    user_id: userId,
+    ...(userId ? { user_id: userId } : {}),
     business_name: lead.business_name,
     city: lead.city || "",
     niche: lead.niche || "Other Businesses",
@@ -166,16 +169,61 @@ function crmLeadToSupabasePayload(lead: CRMLead, userId: string): Record<string,
   };
 }
 
+let leadsHasUserIdColumn: boolean | null = null;
+let settingsHasUserIdColumn: boolean | null = null;
+
+function isSchemaColumnOrConflictError(
+  err: { message?: string; code?: string; details?: string } | null | undefined
+): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = `${err.message || ""} ${err.details || ""}`.toLowerCase();
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    code === "42P10" ||
+    msg.includes("user_id") ||
+    msg.includes("on conflict")
+  );
+}
+
+async function detectLeadsHasUserId(): Promise<boolean> {
+  if (leadsHasUserIdColumn !== null) return leadsHasUserIdColumn;
+  if (!supabase) return false;
+  const { error } = await supabase.from("leads").select("user_id").limit(1);
+  if (error) {
+    if (isSchemaColumnOrConflictError(error)) {
+      leadsHasUserIdColumn = false;
+    }
+    return false;
+  }
+  leadsHasUserIdColumn = true;
+  return true;
+}
+
 /** Fetch all leads belonging to the current signed-in user ordered newest first */
 export async function fetchLeadsFromSupabase(): Promise<CRMLead[] | null> {
   if (!supabase) return null;
   const user = await getCurrentUser();
   if (!user) return null;
 
+  if (await detectLeadsHasUserId()) {
+    const { data, error } = await supabase
+      .from("leads")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      return (data as SupabaseLeadRow[]).map(rowToCRMLead);
+    }
+    if (!isSchemaColumnOrConflictError(error)) return null;
+    leadsHasUserIdColumn = false;
+  }
+
   const { data, error } = await supabase
     .from("leads")
     .select("*")
-    .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
   if (error || !Array.isArray(data)) return null;
@@ -192,18 +240,19 @@ export async function upsertLeadsToSupabase(
   const user = await getCurrentUser();
   if (!user) return { inserted: 0, skipped: 0, error: "Sign in required" };
 
-  const normalizedPayloads = leads.map((l) => crmLeadToSupabasePayload(l, user.id));
+  const useUserScope = await detectLeadsHasUserId();
+  const normalizedPayloads = leads.map((l) =>
+    crmLeadToSupabasePayload(l, useUserScope ? user.id : undefined)
+  );
   const contacts = normalizedPayloads
     .map((p) => String(p.contact || ""))
     .filter(Boolean);
 
-  // Check existing contacts for this user to report accurate inserted vs skipped counts
-  const { data: existingRows, error: lookupError } = await supabase
-    .from("leads")
-    .select("contact")
-    .eq("user_id", user.id)
-    .in("contact", contacts);
+  // Check existing contacts to report accurate inserted vs skipped counts
+  let existingQuery = supabase.from("leads").select("contact").in("contact", contacts);
+  if (useUserScope) existingQuery = existingQuery.eq("user_id", user.id);
 
+  const { data: existingRows, error: lookupError } = await existingQuery;
   if (lookupError) {
     return { inserted: 0, skipped: 0, error: lookupError.message };
   }
@@ -221,11 +270,27 @@ export async function upsertLeadsToSupabase(
     return { inserted: 0, skipped };
   }
 
-  const { error: insertError } = await supabase
-    .from("leads")
-    .upsert(toInsert, { onConflict: "user_id,contact", ignoreDuplicates: true });
+  const { error: insertError } = await supabase.from("leads").upsert(toInsert, {
+    onConflict: useUserScope ? "user_id,contact" : "contact",
+    ignoreDuplicates: true,
+  });
 
   if (insertError) {
+    if (useUserScope && isSchemaColumnOrConflictError(insertError)) {
+      leadsHasUserIdColumn = false;
+      const legacyInsert = toInsert.map((row) => {
+        const copy = { ...row };
+        delete copy.user_id;
+        return copy;
+      });
+      const retry = await supabase
+        .from("leads")
+        .upsert(legacyInsert, { onConflict: "contact", ignoreDuplicates: true });
+      if (retry.error) {
+        return { inserted: 0, skipped, error: retry.error.message };
+      }
+      return { inserted: legacyInsert.length, skipped };
+    }
     return { inserted: 0, skipped, error: insertError.message };
   }
 
@@ -240,16 +305,28 @@ export async function upsertSingleLeadToSupabase(
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Sign in required" };
 
-  const payload = crmLeadToSupabasePayload(lead, user.id);
+  const useUserScope = await detectLeadsHasUserId();
+  const payload = crmLeadToSupabasePayload(lead, useUserScope ? user.id : undefined);
   const { error } = await supabase
     .from("leads")
-    .upsert(payload, { onConflict: "user_id,contact" });
+    .upsert(payload, { onConflict: useUserScope ? "user_id,contact" : "contact" });
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    if (useUserScope && isSchemaColumnOrConflictError(error)) {
+      leadsHasUserIdColumn = false;
+      const legacyPayload = crmLeadToSupabasePayload(lead);
+      const retry = await supabase
+        .from("leads")
+        .upsert(legacyPayload, { onConflict: "contact" });
+      if (retry.error) return { ok: false, error: retry.error.message };
+      return { ok: true };
+    }
+    return { ok: false, error: error.message };
+  }
   return { ok: true };
 }
 
-/** Delete a batch of leads belonging to the current signed-in user */
+/** Delete a batch of leads using the active table schema */
 export async function deleteLeadsFromSupabase(
   leadIds: string[]
 ): Promise<{ deleted: number; error?: string }> {
@@ -257,15 +334,15 @@ export async function deleteLeadsFromSupabase(
   const user = await getCurrentUser();
   if (!user) return { deleted: 0, error: "Sign in required" };
 
+  const useUserScope = await detectLeadsHasUserId();
   let deleted = 0;
+
   for (let i = 0; i < leadIds.length; i += 200) {
     const chunk = leadIds.slice(i, i + 200);
-    const { error } = await supabase
-      .from("leads")
-      .delete()
-      .eq("user_id", user.id)
-      .in("id", chunk);
+    let q = supabase.from("leads").delete().in("id", chunk);
+    if (useUserScope) q = q.eq("user_id", user.id);
 
+    const { error } = await q;
     if (error) return { deleted, error: error.message };
     deleted += chunk.length;
   }
@@ -273,7 +350,7 @@ export async function deleteLeadsFromSupabase(
   return { deleted };
 }
 
-/** Delete all leads (and derived batches) belonging to the current signed-in user */
+/** Delete all saved leads (and derived batches) using the actual leads schema */
 export async function deleteAllLeadsFromSupabase(): Promise<{
   ok: boolean;
   error?: string;
@@ -282,7 +359,11 @@ export async function deleteAllLeadsFromSupabase(): Promise<{
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Sign in required" };
 
-  const { error } = await supabase.from("leads").delete().eq("user_id", user.id);
+  const useUserScope = await detectLeadsHasUserId();
+  const { error } = useUserScope
+    ? await supabase.from("leads").delete().eq("user_id", user.id)
+    : await supabase.from("leads").delete().not("id", "is", null);
+
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
@@ -297,14 +378,32 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const { data, error } = await supabase
-    .from("agency_settings")
-    .select("*")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  let data: SupabaseAgencySettingsRow | null = null;
+  let error: { message?: string; code?: string; details?: string } | null = null;
+
+  if (settingsHasUserIdColumn !== false) {
+    const res = await supabase
+      .from("agency_settings")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    data = res.data as SupabaseAgencySettingsRow | null;
+    error = res.error;
+    if (error && isSchemaColumnOrConflictError(error)) {
+      settingsHasUserIdColumn = false;
+    } else if (!error) {
+      settingsHasUserIdColumn = true;
+    }
+  }
+
+  if (settingsHasUserIdColumn === false) {
+    const res = await supabase.from("agency_settings").select("*").limit(1).maybeSingle();
+    data = res.data as SupabaseAgencySettingsRow | null;
+    error = res.error;
+  }
 
   if (error || !data) return null;
-  const row = data as SupabaseAgencySettingsRow;
+  const row = data;
   const tpl = row.templates || {};
 
   return {
@@ -367,33 +466,51 @@ export async function saveAgencySettingsToSupabase(
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Sign in required" };
 
-  const { error } = await supabase.from("agency_settings").upsert(
-    {
-      id: user.id,
-      user_id: user.id,
-      base_demo_url: config.baseDemoUrl,
-      upi_id: config.upiId,
-      daily_limit: dailyLimit,
-      batch_size: batchSize,
-      pricing: config.quoteServices,
-      templates: {
-        autoAttachMenuQr: config.autoAttachMenuQr,
-        autoAttachSmartQr: config.autoAttachSmartQr,
-        preferCustomNicheTemplate: config.preferCustomNicheTemplate,
-        menuQrUrl: config.menuQrUrl,
-        allInOneQrUrl: config.allInOneQrUrl,
-        menuQrImage: config.menuQrImage || "",
-        allInOneQrImage: config.allInOneQrImage || "",
-        categoryDemoUrls: config.categoryDemoUrls,
-        presetTemplates: config.presetTemplates,
-        nicheTemplates: config.nicheTemplates,
-        categoryColdTemplates: config.categoryColdTemplates,
-        followUpTemplates: config.followUpTemplates,
-      },
+  const basePayload = {
+    base_demo_url: config.baseDemoUrl,
+    upi_id: config.upiId,
+    daily_limit: dailyLimit,
+    batch_size: batchSize,
+    pricing: config.quoteServices,
+    templates: {
+      autoAttachMenuQr: config.autoAttachMenuQr,
+      autoAttachSmartQr: config.autoAttachSmartQr,
+      preferCustomNicheTemplate: config.preferCustomNicheTemplate,
+      menuQrUrl: config.menuQrUrl,
+      allInOneQrUrl: config.allInOneQrUrl,
+      menuQrImage: config.menuQrImage || "",
+      allInOneQrImage: config.allInOneQrImage || "",
+      categoryDemoUrls: config.categoryDemoUrls,
+      presetTemplates: config.presetTemplates,
+      nicheTemplates: config.nicheTemplates,
+      categoryColdTemplates: config.categoryColdTemplates,
+      followUpTemplates: config.followUpTemplates,
     },
-    { onConflict: "user_id" }
-  );
+  };
 
-  if (error) return { ok: false, error: error.message };
+  if (settingsHasUserIdColumn !== false) {
+    const { error } = await supabase.from("agency_settings").upsert(
+      {
+        id: user.id,
+        user_id: user.id,
+        ...basePayload,
+      },
+      { onConflict: "user_id" }
+    );
+    if (!error) {
+      settingsHasUserIdColumn = true;
+      return { ok: true };
+    }
+    if (!isSchemaColumnOrConflictError(error)) {
+      return { ok: false, error: error.message };
+    }
+    settingsHasUserIdColumn = false;
+  }
+
+  const { error: legacyErr } = await supabase
+    .from("agency_settings")
+    .upsert({ id: "default", ...basePayload }, { onConflict: "id" });
+
+  if (legacyErr) return { ok: false, error: legacyErr.message };
   return { ok: true };
 }

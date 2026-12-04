@@ -174,8 +174,16 @@ export default function ScrapeLeadsClient({
         setDailyLimit(settingsRes.dailyLimit);
         setBatchSize(settingsRes.batchSize);
       }
-      if (sbLeads) {
-        setCrmLeads(sbLeads);
+      if (sbLeads && sbLeads.length > 0) {
+        setCrmLeads((prev) => {
+          const map = new Map<string, CRMLead>();
+          prev.forEach((l) => map.set(l.id || l.contact, l));
+          sbLeads.forEach((l) => {
+            const k = l.id || l.contact;
+            map.set(k, { ...(map.get(k) || {}), ...l });
+          });
+          return Array.from(map.values());
+        });
       }
     } finally {
       setIsSyncing(false);
@@ -254,20 +262,24 @@ export default function ScrapeLeadsClient({
     };
   }, [hydrateFromSupabase, router]);
 
-  // Persist local cache & template overrides cleanly
+  // Persist local cache & template overrides cleanly (never clear on transient empty state)
   useEffect(() => {
     if (!isMounted) return;
     try {
-      if (crmLeads.length > 0) localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
-      else localStorage.removeItem("leadflow_crm_leads");
-      if (calledIds.size > 0) localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
-      else localStorage.removeItem("leadflow_called_ids");
-      if (starredIds.size > 0) localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
-      else localStorage.removeItem("leadflow_starred_ids");
+      if (crmLeads.length > 0) {
+        localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
+      }
+      if (calledIds.size > 0) {
+        localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
+      }
+      if (starredIds.size > 0) {
+        localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
+      }
       if (Object.keys(leadTemplateOverrides).length > 0) {
-        localStorage.setItem("leadflow_template_overrides_v1", JSON.stringify(leadTemplateOverrides));
-      } else {
-        localStorage.removeItem("leadflow_template_overrides_v1");
+        localStorage.setItem(
+          "leadflow_template_overrides_v1",
+          JSON.stringify(leadTemplateOverrides)
+        );
       }
       saveOfferSettings(offerConfig);
     } catch {}
@@ -655,7 +667,8 @@ export default function ScrapeLeadsClient({
         }
       }
 
-      setCrmLeads((prev) => prev.filter((l) => !idSet.has(l.id)));
+      const remaining = crmLeads.filter((l) => !idSet.has(l.id));
+      setCrmLeads(remaining);
       setSelectedCrmLead((prev) => (prev && idSet.has(prev.id) ? null : prev));
       setCalledIds((prev) => {
         const next = new Set(prev);
@@ -674,14 +687,21 @@ export default function ScrapeLeadsClient({
       });
 
       try {
+        if (remaining.length > 0) {
+          localStorage.setItem("leadflow_crm_leads", JSON.stringify(remaining));
+        } else {
+          localStorage.removeItem("leadflow_crm_leads");
+        }
         const rawSaved = localStorage.getItem("leadflow_saved_leads");
         if (rawSaved) {
           const parsed = JSON.parse(rawSaved) as ScrapedLead[];
           if (Array.isArray(parsed)) {
-            localStorage.setItem(
-              "leadflow_saved_leads",
-              JSON.stringify(parsed.filter((s) => !idSet.has(s.id)))
-            );
+            const nextSaved = parsed.filter((s) => !idSet.has(s.id));
+            if (nextSaved.length > 0) {
+              localStorage.setItem("leadflow_saved_leads", JSON.stringify(nextSaved));
+            } else {
+              localStorage.removeItem("leadflow_saved_leads");
+            }
           }
         }
       } catch {}

@@ -8,8 +8,10 @@ import {
   IndianRupee,
   Layers,
   Link2,
+  QrCode,
   RotateCcw,
   Sparkles,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -277,8 +279,124 @@ export default function OfferSettingsDrawer({
           ))}
         </div>
 
+        {/* Dedicated Menu QR & All-in-One QR Settings */}
+        <div className="mt-5 space-y-3 rounded-3xl border border-[#EEF0F4] bg-[#F8F9FB] p-4">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <QrCode className="h-3.5 w-3.5 text-[#18191C]" />
+              Dedicated QR Links &amp; QR Images
+            </span>
+            <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-500">
+              Auto-routed by Niche
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {[
+              {
+                id: "menu-qr",
+                label: "Menu QR URL",
+                badge: "Cafés & Restaurants",
+                urlValue: config.menuQrUrl,
+                urlPlaceholder: "https://yourdomain.com/menu-qr",
+                onUrlChange: (val: string) => onChange({ ...config, menuQrUrl: val }),
+                imageValue: config.menuQrImage || "",
+                onImageChange: (val: string) => onChange({ ...config, menuQrImage: val }),
+              },
+              {
+                id: "allinone-qr",
+                label: "All-in-One QR URL",
+                badge: "Clothing, Retail & Other",
+                urlValue: config.allInOneQrUrl,
+                urlPlaceholder: "https://yourdomain.com/smart-qr",
+                onUrlChange: (val: string) => onChange({ ...config, allInOneQrUrl: val }),
+                imageValue: config.allInOneQrImage || "",
+                onImageChange: (val: string) => onChange({ ...config, allInOneQrImage: val }),
+              },
+            ].map((qr) => (
+              <div key={qr.id} className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-[#E5E7EB]">
+                <div className="flex items-center justify-between gap-1">
+                  <label
+                    htmlFor={qr.id}
+                    className="text-xs font-bold text-[#18191C]"
+                  >
+                    {qr.label}
+                  </label>
+                  <span className="rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                    {qr.badge}
+                  </span>
+                </div>
+
+                <input
+                  id={qr.id}
+                  type="url"
+                  value={qr.urlValue}
+                  onChange={(e) => qr.onUrlChange(e.target.value)}
+                  placeholder={qr.urlPlaceholder}
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3 py-2 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] focus:bg-white"
+                />
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F8F9FB]">
+                    {qr.imageValue ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={qr.imageValue}
+                        alt={`${qr.label} preview`}
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <QrCode className="h-4 w-4 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <input
+                      type="text"
+                      value={qr.imageValue}
+                      onChange={(e) => qr.onImageChange(e.target.value)}
+                      placeholder="QR image URL (or upload)"
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] px-2 py-1 text-[11px] text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                    />
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#18191C] hover:underline">
+                        <Upload className="h-2.5 w-2.5" />
+                        <span>Upload QR</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === "string") {
+                                qr.onImageChange(reader.result);
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </label>
+                      {qr.imageValue && (
+                        <button
+                          type="button"
+                          onClick={() => qr.onImageChange("")}
+                          className="cursor-pointer text-[10px] font-semibold text-rose-600 hover:underline"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Base Demo URL & UPI Payment Settings */}
-        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label
               htmlFor="offer-base-demo-url"

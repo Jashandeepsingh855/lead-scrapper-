@@ -286,6 +286,10 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
           ? tpl.preferCustomNicheTemplate
           : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
       baseDemoUrl: row.base_demo_url || "",
+      menuQrUrl: typeof tpl.menuQrUrl === "string" ? tpl.menuQrUrl : "",
+      allInOneQrUrl: typeof tpl.allInOneQrUrl === "string" ? tpl.allInOneQrUrl : "",
+      menuQrImage: typeof tpl.menuQrImage === "string" ? tpl.menuQrImage : "",
+      allInOneQrImage: typeof tpl.allInOneQrImage === "string" ? tpl.allInOneQrImage : "",
       categoryDemoUrls: {
         ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
         ...(tpl.categoryDemoUrls || {}),
@@ -338,6 +342,10 @@ export async function saveAgencySettingsToSupabase(
         autoAttachMenuQr: config.autoAttachMenuQr,
         autoAttachSmartQr: config.autoAttachSmartQr,
         preferCustomNicheTemplate: config.preferCustomNicheTemplate,
+        menuQrUrl: config.menuQrUrl,
+        allInOneQrUrl: config.allInOneQrUrl,
+        menuQrImage: config.menuQrImage || "",
+        allInOneQrImage: config.allInOneQrImage || "",
         categoryDemoUrls: config.categoryDemoUrls,
         presetTemplates: config.presetTemplates,
         nicheTemplates: config.nicheTemplates,

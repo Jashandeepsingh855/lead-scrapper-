@@ -72,6 +72,10 @@ export interface OfferSettingsConfig {
   autoAttachSmartQr: boolean;
   preferCustomNicheTemplate: boolean;
   baseDemoUrl: string;
+  menuQrUrl: string;
+  allInOneQrUrl: string;
+  menuQrImage?: string;
+  allInOneQrImage?: string;
   categoryDemoUrls: Record<NicheCategory, string>;
   upiId: string;
   quoteServices: QuoteServiceItem[];
@@ -100,6 +104,10 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
   autoAttachSmartQr: true,
   preferCustomNicheTemplate: false,
   baseDemoUrl: "",
+  menuQrUrl: "",
+  allInOneQrUrl: "",
+  menuQrImage: "",
+  allInOneQrImage: "",
   categoryDemoUrls: {
     hospitality: "",
     medical: "",
@@ -172,6 +180,10 @@ export function loadOfferSettings(): OfferSettingsConfig {
           : typeof parsed.demoLink === "string"
           ? parsed.demoLink
           : "",
+      menuQrUrl: typeof parsed.menuQrUrl === "string" ? parsed.menuQrUrl : "",
+      allInOneQrUrl: typeof parsed.allInOneQrUrl === "string" ? parsed.allInOneQrUrl : "",
+      menuQrImage: typeof parsed.menuQrImage === "string" ? parsed.menuQrImage : "",
+      allInOneQrImage: typeof parsed.allInOneQrImage === "string" ? parsed.allInOneQrImage : "",
       categoryDemoUrls: {
         ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
         ...(parsed.categoryDemoUrls || {}),
@@ -283,9 +295,9 @@ export function resolveOfferTemplate(
 
 /**
  * Resolve Demo Base URL per category:
- * - Hospitality uses categoryDemoUrls.hospitality -> baseDemoUrl
- * - Non-hospitality (clothing/retail/medical/other) uses categoryDemoUrls[niche],
- *   shared retail/other Smart QR URL, or baseDemoUrl ONLY if not a menu demo URL
+ * - Hospitality uses menuQrUrl -> categoryDemoUrls.hospitality -> baseDemoUrl -> allInOneQrUrl
+ * - Non-hospitality (clothing/retail/medical/other) strictly selects allInOneQrUrl,
+ *   categoryDemoUrls[niche], shared retail/other Smart QR URL, or baseDemoUrl ONLY if not a menu demo URL
  */
 export function resolveDemoUrlForNiche(
   niche: NicheCategory,
@@ -296,14 +308,15 @@ export function resolveDemoUrlForNiche(
     return override.customDemoUrl.trim();
   }
 
-  const directCategoryUrl = config.categoryDemoUrls?.[niche]?.trim();
-  if (directCategoryUrl) {
-    if (niche === "hospitality" || !isMenuDemoUrl(directCategoryUrl)) {
+  if (niche !== "hospitality") {
+    const dedicatedSmartQr = config.allInOneQrUrl?.trim();
+    if (dedicatedSmartQr && !isMenuDemoUrl(dedicatedSmartQr)) {
+      return dedicatedSmartQr;
+    }
+    const directCategoryUrl = config.categoryDemoUrls?.[niche]?.trim();
+    if (directCategoryUrl && !isMenuDemoUrl(directCategoryUrl)) {
       return directCategoryUrl;
     }
-  }
-
-  if (niche !== "hospitality") {
     const sharedSmartQrUrl =
       config.categoryDemoUrls?.retail?.trim() ||
       config.categoryDemoUrls?.other?.trim() ||
@@ -315,7 +328,13 @@ export function resolveDemoUrlForNiche(
     return base && !isMenuDemoUrl(base) ? base : "";
   }
 
-  return config.baseDemoUrl.trim();
+  return (
+    config.menuQrUrl?.trim() ||
+    config.categoryDemoUrls?.hospitality?.trim() ||
+    config.baseDemoUrl.trim() ||
+    config.allInOneQrUrl?.trim() ||
+    ""
+  );
 }
 
 /** Unified auto-by-category + per-lead override outreach resolver */

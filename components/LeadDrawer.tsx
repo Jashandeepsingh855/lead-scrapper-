@@ -1,14 +1,20 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   Globe,
+  IndianRupee,
+  Link2,
   MapPin,
   MessageSquare,
   Phone,
+  PhoneCall,
   RotateCcw,
   Send,
   Star,
@@ -16,7 +22,24 @@ import {
 } from "lucide-react";
 import type { ScrapedLead } from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
-import { buildWhatsAppDesktopUrl, buildWhatsAppWebUrl, renderPitchMessage } from "@/lib/whatsapp";
+import {
+  buildTelUrl,
+  buildWhatsAppWebUrl,
+  renderPitchMessage,
+} from "@/lib/whatsapp";
+import {
+  buildPersonalizedDemoUrl,
+  buildQuoteMessage,
+  computeOpportunity,
+  getNicheMeta,
+  resolveDefaultOfferForNiche,
+  resolveOfferTemplate,
+  SERVICE_PRESET_LABELS,
+  type NicheCategory,
+  type OfferSettingsConfig,
+  type ScriptStageId,
+  type ServicePresetId,
+} from "@/lib/offers";
 
 const PIPELINE_STAGES: { key: CRMCheckField; label: string; pastel: string }[] = [
   { key: "msg_sent", label: "Msg Sent", pastel: "bg-[#F1EEFC] text-[#3B2E7E] border-[#DDD6FE]" },
@@ -27,38 +50,88 @@ const PIPELINE_STAGES: { key: CRMCheckField; label: string; pastel: string }[] =
   { key: "delivered", label: "Delivered", pastel: "bg-[#18191C] text-white border-[#18191C]" },
 ];
 
+const SCRIPT_TABS: { id: ScriptStageId; label: string }[] = [
+  { id: "initial", label: "Initial Pitch" },
+  { id: "followup_48h", label: "Follow-Up #1 (48h)" },
+  { id: "followup_5d", label: "Follow-Up #2 (5d)" },
+];
+
 interface LeadDrawerProps {
   lead: ScrapedLead | null;
   serialName: string;
+  nicheCategory: NicheCategory;
   crmLead?: CRMLead;
   location: string;
-  pitchTemplate: string;
+  offerConfig: OfferSettingsConfig;
   isStarred: boolean;
+  isCalled: boolean;
+  isFollowUpDueLead: boolean;
   onToggleStar: (id: string) => void;
+  onDirectCall: (lead: ScrapedLead) => void;
   onClose: () => void;
   onToggleStage: (lead: ScrapedLead, field: CRMCheckField) => void;
   onSaveNotes: (lead: ScrapedLead, notes: string) => void;
-  onSendWhatsApp: (lead: ScrapedLead, mode: "desktop" | "web", customMessage?: string) => void;
+  onSendWhatsApp: (
+    lead: ScrapedLead,
+    mode: "desktop" | "web",
+    customMessage?: string,
+    offerLabel?: string
+  ) => void;
+  onSendQuote: (
+    lead: ScrapedLead,
+    message: string,
+    total: number,
+    summary: string
+  ) => void;
 }
 
 export default function LeadDrawer({
   lead,
   serialName,
+  nicheCategory,
   crmLead,
   location,
-  pitchTemplate,
+  offerConfig,
   isStarred,
+  isCalled,
+  isFollowUpDueLead,
   onToggleStar,
+  onDirectCall,
   onClose,
   onToggleStage,
   onSaveNotes,
   onSendWhatsApp,
+  onSendQuote,
 }: LeadDrawerProps) {
-  const defaultMsg = lead
-    ? renderPitchMessage(pitchTemplate, lead.title, location, lead)
+  const initialOfferId = resolveDefaultOfferForNiche(nicheCategory, offerConfig);
+  const nicheMeta = getNicheMeta(nicheCategory);
+
+  const personalizedDemoUrl = lead
+    ? buildPersonalizedDemoUrl(
+        offerConfig.baseDemoUrl,
+        lead.title,
+        location,
+        nicheMeta.label
+      )
     : "";
 
-  const [message, setMessage] = useState(defaultMsg);
+  const [scriptStage, setScriptStage] = useState<ScriptStageId>(
+    isFollowUpDueLead ? "followup_48h" : "initial"
+  );
+  const [activeOffer, setActiveOffer] = useState<ServicePresetId>(initialOfferId);
+
+  const buildDraft = (stage: ScriptStageId, offerId: ServicePresetId) => {
+    if (!lead) return "";
+    const rawTpl =
+      stage === "initial"
+        ? resolveOfferTemplate(offerId, nicheCategory, offerConfig)
+        : offerConfig.followUpTemplates[stage];
+    return renderPitchMessage(rawTpl, lead.title, location, lead, personalizedDemoUrl);
+  };
+
+  const [message, setMessage] = useState(() =>
+    buildDraft(isFollowUpDueLead ? "followup_48h" : "initial", initialOfferId)
+  );
   const [notes, setNotes] = useState(() =>
     crmLead?.notes ||
     (lead
@@ -73,8 +146,24 @@ export default function LeadDrawer({
   const [copied, setCopied] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
 
+  // Quick Quote & UPI Builder state
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() =>
+    nicheCategory === "hospitality" ? ["hospitality_bundle"] : ["smart_qr_stand"]
+  );
+
+  const panelRef = useRef<HTMLElement>(null);
+  const pitchBoxRef = useRef<HTMLTextAreaElement>(null);
+
   useEffect(() => {
     if (!lead) return;
+    if (panelRef.current) {
+      gsap.fromTo(
+        panelRef.current,
+        { x: 28, opacity: 0 },
+        { x: 0, opacity: 1, duration: 0.28, ease: "power3.out", clearProps: "transform" }
+      );
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -85,6 +174,47 @@ export default function LeadDrawer({
   if (!lead) return null;
 
   const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
+  const telUrl = buildTelUrl(lead.phone, lead.whatsappPhone);
+  const opportunity = computeOpportunity(lead);
+
+  const offerChoices: ServicePresetId[] =
+    nicheCategory === "hospitality"
+      ? ["hospitality_bundle", "menu_redesign", "smart_qr", "custom_niche"]
+      : ["smart_qr", "custom_niche"];
+
+  function animatePitchBox() {
+    if (pitchBoxRef.current) {
+      gsap.fromTo(
+        pitchBoxRef.current,
+        { y: 4, opacity: 0.65 },
+        { y: 0, opacity: 1, duration: 0.2, ease: "power2.out", clearProps: "transform" }
+      );
+    }
+  }
+
+  function handleSelectScriptStage(stage: ScriptStageId) {
+    setScriptStage(stage);
+    setMessage(buildDraft(stage, activeOffer));
+    animatePitchBox();
+  }
+
+  function handleSelectOffer(offerId: ServicePresetId) {
+    setScriptStage("initial");
+    setActiveOffer(offerId);
+    setMessage(buildDraft("initial", offerId));
+    animatePitchBox();
+  }
+
+  function handleInsertDemoLink() {
+    if (!lead) return;
+    const link =
+      personalizedDemoUrl ||
+      `https://yourdomain.com/demo?name=${encodeURIComponent(lead.title)}&city=${encodeURIComponent(
+        location || "Local"
+      )}&niche=${encodeURIComponent(nicheMeta.label)}`;
+    setMessage((prev) => (prev.includes(link) ? prev : `${prev.trim()}\n\nLive Demo Preview: ${link}`));
+    animatePitchBox();
+  }
 
   async function handleCopy() {
     if (!lead) return;
@@ -102,16 +232,22 @@ export default function LeadDrawer({
     setTimeout(() => setNotesSaved(false), 1800);
   }
 
+  const chosenServices = offerConfig.quoteServices.filter((s) =>
+    selectedServiceIds.includes(s.id)
+  );
+  const quotePreview = buildQuoteMessage(lead.title, chosenServices, offerConfig.upiId);
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-[#18191C]/50 backdrop-blur-[2px]">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <aside
+        ref={panelRef}
         data-lenis-prevent
-        className="relative z-10 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white p-6 shadow-2xl sm:rounded-l-[28px] sm:p-7"
+        className="relative z-10 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white p-5 shadow-2xl sm:rounded-l-[28px] sm:p-7"
       >
         {/* Top Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[#EEF0F4] pb-5">
-          <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex min-w-0 items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#18191C] font-mono text-sm font-bold text-[#F7F3E8]">
               {monogram}
             </div>
@@ -131,9 +267,29 @@ export default function LeadDrawer({
                   />
                 </button>
               </div>
-              <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
-                {serialName}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
+                >
+                  {nicheMeta.label}
+                </span>
+                {isFollowUpDueLead && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                    Follow-up Due
+                  </span>
+                )}
+                {opportunity.needsReviewQr && (
+                  <span className="rounded-full bg-[#FAF4E6] px-2 py-0.5 text-[10px] font-bold text-[#78350F]">
+                    Needs Review QR
+                  </span>
+                )}
+                {opportunity.needsDigitalHub && (
+                  <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-bold text-[#1E3A8A]">
+                    Needs Digital Hub
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 truncate text-[11px] font-medium text-slate-400">{serialName}</p>
             </div>
           </div>
 
@@ -141,14 +297,14 @@ export default function LeadDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C] transition hover:bg-[#E5E7EB]"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C] transition hover:bg-[#E5E7EB]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Contact & Meta Card */}
-        <div className="mt-5 rounded-3xl bg-[#F3F7FC] p-4 space-y-2.5">
+        <div className="mt-5 space-y-2.5 rounded-3xl bg-[#F3F7FC] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-mono text-sm font-semibold tabular-nums text-[#18191C]">
               <Phone className="h-3.5 w-3.5 text-slate-500" />
@@ -159,7 +315,11 @@ export default function LeadDrawer({
                 className="rounded-full bg-white p-1.5 text-slate-500 shadow-xs transition hover:text-[#18191C]"
                 title="Copy phone number"
               >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
               </button>
             </div>
 
@@ -210,9 +370,7 @@ export default function LeadDrawer({
               Pipeline Stages (Google Sheet Sync)
             </span>
             {crmLead?.last_updated && (
-              <span className="text-[11px] text-slate-400">
-                Auto-syncs live
-              </span>
+              <span className="text-[11px] text-slate-400">Auto-syncs live</span>
             )}
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -223,7 +381,7 @@ export default function LeadDrawer({
                   key={stage.key}
                   type="button"
                   onClick={() => onToggleStage(lead, stage.key)}
-                  className={`flex items-center justify-between rounded-2xl border px-3 py-2 text-xs font-semibold transition-all active:scale-[0.98] ${
+                  className={`flex cursor-pointer items-center justify-between rounded-2xl border px-3 py-2 text-xs font-semibold transition-all active:scale-[0.98] ${
                     active
                       ? stage.pastel
                       : "border-[#E5E7EB] bg-white text-slate-500 hover:border-[#18191C]/30 hover:text-[#18191C]"
@@ -246,7 +404,10 @@ export default function LeadDrawer({
         {/* Notes Editor */}
         <div className="mt-5 space-y-2">
           <div className="flex items-center justify-between">
-            <label htmlFor="drawer-notes" className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <label
+              htmlFor="drawer-notes"
+              className="text-xs font-bold uppercase tracking-wider text-slate-400"
+            >
               Lead Notes (Sheet Column L)
             </label>
             {notesSaved && (
@@ -268,29 +429,81 @@ export default function LeadDrawer({
             <button
               type="button"
               onClick={handleNotesCommit}
-              className="rounded-2xl bg-[#F4F5F7] px-3.5 py-2 text-xs font-semibold text-[#18191C] transition hover:bg-[#E5E7EB]"
+              className="cursor-pointer rounded-2xl bg-[#F4F5F7] px-3.5 py-2 text-xs font-semibold text-[#18191C] transition hover:bg-[#E5E7EB]"
             >
               Save
             </button>
           </div>
         </div>
 
-        {/* Custom WhatsApp Message */}
-        <div className="mt-5 flex-1 space-y-2">
-          <div className="flex items-center justify-between">
-            <label htmlFor="drawer-pitch" className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
+        {/* Follow-Up Script Tabs + 1-Click Offer Switcher */}
+        <div className="mt-5 flex-1 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="drawer-pitch"
+              className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400"
+            >
               <MessageSquare className="h-3.5 w-3.5 text-[#18191C]" />
-              Customize WhatsApp Message
+              Pitch &amp; Follow-Up Script
             </label>
             <button
               type="button"
-              onClick={() => setMessage(defaultMsg)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-[#18191C]"
+              onClick={() => handleSelectOffer(initialOfferId)}
+              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-[#18191C]"
             >
               <RotateCcw className="h-3 w-3" /> Reset
             </button>
           </div>
+
+          {/* Initial / 48h Follow-Up #1 / 5d Follow-Up #2 Tabs */}
+          <div className="flex flex-wrap gap-1 rounded-2xl bg-[#F4F5F7] p-1">
+            {SCRIPT_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectScriptStage(tab.id)}
+                className={`flex-1 cursor-pointer rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
+                  scriptStage === tab.id
+                    ? "bg-white text-[#18191C] shadow-xs"
+                    : "text-slate-500 hover:text-[#18191C]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 1-Click Offer Switcher + Live Demo Link Pill */}
+          <div className="flex flex-wrap gap-1.5">
+            {offerChoices.map((id) => {
+              const selected = scriptStage === "initial" && activeOffer === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleSelectOffer(id)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                    selected
+                      ? "bg-[#18191C] text-white shadow-xs"
+                      : "bg-[#F4F5F7] text-slate-600 hover:bg-[#E8EAEE] hover:text-[#18191C]"
+                  }`}
+                >
+                  {SERVICE_PRESET_LABELS[id]}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleInsertDemoLink}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#EFF6FF] px-3 py-1 text-[11px] font-bold text-[#1E3A8A] transition hover:bg-[#DBEAFE]"
+              title={personalizedDemoUrl || "Set Base Demo URL in Offers Settings"}
+            >
+              <Link2 className="h-3 w-3" /> Live Demo Link
+            </button>
+          </div>
+
           <textarea
+            ref={pitchBoxRef}
             id="drawer-pitch"
             rows={5}
             value={message}
@@ -299,15 +512,119 @@ export default function LeadDrawer({
           />
         </div>
 
-        {/* Footer Actions */}
-        <div className="mt-6 flex flex-col gap-2.5 border-t border-[#EEF0F4] pt-5 sm:flex-row sm:items-center">
+        {/* Instant Quote & UPI Payment Builder Accordion */}
+        <div className="mt-4 rounded-3xl border border-[#E3DDFB] bg-[#F1EEFC]/60 p-3.5">
           <button
             type="button"
-            onClick={() => onSendWhatsApp(lead, "desktop", message)}
+            onClick={() => setQuoteOpen((v) => !v)}
+            className="flex w-full cursor-pointer items-center justify-between text-left"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#18191C] text-white">
+                <IndianRupee className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <p className="text-xs font-bold text-[#18191C]">Quick Quote &amp; UPI Builder</p>
+                <p className="text-[10px] font-medium text-slate-500">
+                  {chosenServices.length > 0
+                    ? `Selected Total: ₹${quotePreview.total.toLocaleString("en-IN")}`
+                    : "Select services to generate WhatsApp quote"}
+                </p>
+              </div>
+            </div>
+            {quoteOpen ? (
+              <ChevronUp className="h-4 w-4 text-slate-600" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-slate-600" />
+            )}
+          </button>
+
+          {quoteOpen && (
+            <div className="mt-3 space-y-3 border-t border-[#DDD6FE] pt-3">
+              <div className="flex flex-wrap gap-1.5">
+                {offerConfig.quoteServices.map((srv) => {
+                  const selected = selectedServiceIds.includes(srv.id);
+                  return (
+                    <button
+                      key={srv.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedServiceIds((prev) =>
+                          prev.includes(srv.id)
+                            ? prev.filter((x) => x !== srv.id)
+                            : [...prev, srv.id]
+                        )
+                      }
+                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        selected
+                          ? "bg-[#18191C] text-white"
+                          : "bg-white text-slate-600 hover:text-[#18191C]"
+                      }`}
+                    >
+                      {srv.label} (₹{srv.price.toLocaleString("en-IN")})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="rounded-2xl bg-white p-3 text-[11px] whitespace-pre-line text-slate-700 leading-relaxed">
+                {chosenServices.length > 0
+                  ? quotePreview.message
+                  : "Pick one or more service chips above."}
+              </div>
+
+              <button
+                type="button"
+                disabled={chosenServices.length === 0}
+                onClick={() =>
+                  onSendQuote(
+                    lead,
+                    quotePreview.message,
+                    quotePreview.total,
+                    quotePreview.summary
+                  )
+                }
+                className="w-full cursor-pointer rounded-full bg-[#18191C] py-2.5 text-xs font-bold text-white transition hover:bg-[#2A2C32] disabled:opacity-40"
+              >
+                Generate &amp; Send Quote (₹{quotePreview.total.toLocaleString("en-IN")})
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Actions: Direct Call + WhatsApp App + wa.me Web */}
+        <div className="mt-5 flex flex-col gap-2.5 border-t border-[#EEF0F4] pt-5 sm:flex-row sm:items-center">
+          <a
+            href={telUrl}
+            onClick={() => onDirectCall(lead)}
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-3 text-xs font-bold transition active:scale-[0.98] ${
+              isCalled
+                ? "bg-[#E9F7EF] text-[#14532D] ring-1 ring-[#14532D]/25"
+                : "bg-[#F4F5F7] text-[#18191C] hover:bg-[#E5E7EB]"
+            }`}
+            title={`Call ${lead.phone}`}
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            {isCalled ? "Called" : "Call"}
+          </a>
+          <button
+            type="button"
+            onClick={() =>
+              onSendWhatsApp(
+                lead,
+                "desktop",
+                message,
+                scriptStage === "initial"
+                  ? SERVICE_PRESET_LABELS[activeOffer]
+                  : scriptStage === "followup_48h"
+                  ? "Follow-Up 48h"
+                  : "Follow-Up 5d"
+              )
+            }
             className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#18191C] px-5 py-3 text-xs font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.98]"
           >
             <Send className="h-3.5 w-3.5" />
-            Send on WhatsApp App
+            WhatsApp App
           </button>
           <a
             href={buildWhatsAppWebUrl(lead.whatsappPhone, message)}
@@ -315,13 +632,21 @@ export default function LeadDrawer({
             rel="noopener noreferrer"
             onClick={(e) => {
               e.preventDefault();
-              onSendWhatsApp(lead, "web", message);
+              onSendWhatsApp(
+                lead,
+                "web",
+                message,
+                scriptStage === "initial"
+                  ? SERVICE_PRESET_LABELS[activeOffer]
+                  : scriptStage === "followup_48h"
+                  ? "Follow-Up 48h"
+                  : "Follow-Up 5d"
+              );
             }}
             className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#B8D4F8] px-4 py-3 text-xs font-semibold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
-            title={buildWhatsAppDesktopUrl(lead.whatsappPhone, message)}
           >
             <Globe className="h-3.5 w-3.5" />
-            wa.me Web
+            wa.me
           </a>
         </div>
       </aside>

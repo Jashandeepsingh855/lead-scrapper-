@@ -1,0 +1,515 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import {
+  Check,
+  Clock,
+  IndianRupee,
+  Layers,
+  Link2,
+  RotateCcw,
+  Sparkles,
+  X,
+} from "lucide-react";
+import {
+  DEFAULT_OFFER_CONFIG,
+  NICHE_CATEGORIES,
+  type NicheCategory,
+  type OfferSettingsConfig,
+} from "@/lib/offers";
+
+interface OfferSettingsDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  config: OfferSettingsConfig;
+  onChange: (next: OfferSettingsConfig) => void;
+  dailyLimit?: number;
+  batchSize?: number;
+  onBatchSettingsChange?: (dailyLimit: number, batchSize: number) => void;
+}
+
+type PresetTab =
+  | "hospitality_bundle"
+  | "menu_redesign"
+  | "smart_qr"
+  | "custom_niche"
+  | "followups";
+
+const PRESET_TABS: { id: PresetTab; title: string; subtitle: string; badge: string; bg: string }[] = [
+  {
+    id: "hospitality_bundle",
+    title: "Combined Hospitality Bundle",
+    subtitle: "Menu Redesign + Web QR Menu + Smart QR Stand",
+    badge: "Cafés Default",
+    bg: "bg-[#FAF4E6]",
+  },
+  {
+    id: "menu_redesign",
+    title: "Menu Redesign + QR Only",
+    subtitle: "Upgrade paper/PDF menus into interactive menus",
+    badge: "Cafés & Food",
+    bg: "bg-[#F1EEFC]",
+  },
+  {
+    id: "smart_qr",
+    title: "All-in-One Smart QR Stand",
+    subtitle: "Google Review + Contact Save + WhatsApp + IG",
+    badge: "All Businesses",
+    bg: "bg-[#EFF6FF]",
+  },
+  {
+    id: "custom_niche",
+    title: "Custom Niche Templates",
+    subtitle: "Per-category custom message templates",
+    badge: "Custom",
+    bg: "bg-[#E9F7EF]",
+  },
+];
+
+export default function OfferSettingsDrawer({
+  open,
+  onClose,
+  config,
+  onChange,
+  dailyLimit = 20,
+  batchSize = 5,
+  onBatchSettingsChange,
+}: OfferSettingsDrawerProps) {
+  const [activePreset, setActivePreset] = useState<PresetTab>("hospitality_bundle");
+  const [activeNicheTab, setActiveNicheTab] = useState<NicheCategory>("medical");
+  const [activeFollowupTab, setActiveFollowupTab] = useState<"followup_48h" | "followup_5d">(
+    "followup_48h"
+  );
+  const panelRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!open || !panelRef.current) return;
+    gsap.fromTo(
+      panelRef.current,
+      { x: 28, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.28, ease: "power3.out", clearProps: "transform" }
+    );
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  function insertToken(token: string) {
+    if (activePreset === "followups") {
+      const current = config.followUpTemplates[activeFollowupTab];
+      if (current.includes(token)) return;
+      onChange({
+        ...config,
+        followUpTemplates: {
+          ...config.followUpTemplates,
+          [activeFollowupTab]: `${current.trim()} ${token}`,
+        },
+      });
+    } else if (activePreset === "custom_niche") {
+      const current = config.nicheTemplates[activeNicheTab];
+      if (current.includes(token)) return;
+      onChange({
+        ...config,
+        nicheTemplates: {
+          ...config.nicheTemplates,
+          [activeNicheTab]: `${current.trim()} ${token}`,
+        },
+      });
+    } else {
+      const current = config.presetTemplates[activePreset];
+      if (current.includes(token)) return;
+      onChange({
+        ...config,
+        presetTemplates: {
+          ...config.presetTemplates,
+          [activePreset]: `${current.trim()} ${token}`,
+        },
+      });
+    }
+  }
+
+  const currentTemplateValue =
+    activePreset === "followups"
+      ? config.followUpTemplates[activeFollowupTab]
+      : activePreset === "custom_niche"
+      ? config.nicheTemplates[activeNicheTab]
+      : config.presetTemplates[activePreset];
+
+  function handleTemplateChange(val: string) {
+    if (activePreset === "followups") {
+      onChange({
+        ...config,
+        followUpTemplates: { ...config.followUpTemplates, [activeFollowupTab]: val },
+      });
+    } else if (activePreset === "custom_niche") {
+      onChange({
+        ...config,
+        nicheTemplates: { ...config.nicheTemplates, [activeNicheTab]: val },
+      });
+    } else {
+      onChange({
+        ...config,
+        presetTemplates: { ...config.presetTemplates, [activePreset]: val },
+      });
+    }
+  }
+
+  function handleQuotePriceChange(id: string, rawPrice: string) {
+    const val = parseInt(rawPrice, 10);
+    const nextPrice = Number.isFinite(val) && val >= 0 ? val : 0;
+    onChange({
+      ...config,
+      quoteServices: config.quoteServices.map((s) =>
+        s.id === id ? { ...s, price: nextPrice } : s
+      ),
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#18191C]/55 backdrop-blur-[2px]">
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <aside
+        ref={panelRef}
+        data-lenis-prevent
+        className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white p-5 shadow-2xl sm:rounded-l-[28px] sm:p-7"
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-[#EEF0F4] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#18191C] text-[#F7F3E8]">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-extrabold tracking-tight text-[#18191C]">
+                Offer, Demo &amp; Quote Settings
+              </h2>
+              <p className="text-xs font-medium text-slate-500">
+                Configure service presets, personalized demo URL, follow-ups &amp; UPI quotes
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Offer Settings"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C] hover:bg-[#E5E7EB]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Default Service Checkboxes */}
+        <div className="mt-5 space-y-2">
+          <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Default Auto-Attach Service Toggles
+          </span>
+
+          {[
+            {
+              key: "autoAttachMenuQr" as const,
+              title: "Auto-include Menu Redesign + QR Menu",
+              desc: "Enabled for Cafés & Restaurants (forms Combined Bundle when Smart QR is also ON)",
+              checked: config.autoAttachMenuQr,
+              bg: "bg-[#FAF4E6]/75",
+            },
+            {
+              key: "autoAttachSmartQr" as const,
+              title: "Auto-include All-in-One Smart QR Stand",
+              desc: "Google Reviews + 1-Tap Contact Save & Call + WhatsApp + Instagram",
+              checked: config.autoAttachSmartQr,
+              bg: "bg-[#EFF6FF]/85",
+            },
+            {
+              key: "preferCustomNicheTemplate" as const,
+              title: "Prefer Custom Niche Templates by default",
+              desc: "Load editable per-niche template first when opening any lead",
+              checked: config.preferCustomNicheTemplate,
+              bg: "bg-[#F4F5F7]",
+            },
+          ].map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onChange({ ...config, [item.key]: !item.checked })}
+              className={`flex w-full cursor-pointer items-start justify-between gap-3 rounded-2xl ${item.bg} p-3.5 text-left transition hover:opacity-95`}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#18191C]">{item.title}</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">{item.desc}</p>
+              </div>
+              <span
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                  item.checked
+                    ? "border-[#18191C] bg-[#18191C] text-white"
+                    : "border-slate-300 bg-white text-transparent"
+                }`}
+              >
+                <Check className="h-3 w-3" />
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Base Demo URL & UPI Payment Settings */}
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="offer-base-demo-url"
+              className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Base Demo URL
+            </label>
+            <input
+              id="offer-base-demo-url"
+              type="url"
+              value={config.baseDemoUrl}
+              onChange={(e) => onChange({ ...config, baseDemoUrl: e.target.value })}
+              placeholder="https://yourdomain.com/demo"
+              className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+            />
+            <p className="text-[10px] text-slate-400">
+              Auto-appends ?name=...&amp;city=...&amp;niche=...
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="offer-upi-id"
+              className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400"
+            >
+              <IndianRupee className="h-3.5 w-3.5" />
+              UPI ID / Payment Link
+            </label>
+            <input
+              id="offer-upi-id"
+              type="text"
+              value={config.upiId}
+              onChange={(e) => onChange({ ...config, upiId: e.target.value })}
+              placeholder="yourname@okaxis or pay link"
+              className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+            />
+            <p className="text-[10px] text-slate-400">Included automatically in quotes</p>
+          </div>
+
+          {onBatchSettingsChange && (
+            <>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="offer-daily-limit"
+                  className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400"
+                >
+                  Daily Outreach Limit
+                </label>
+                <input
+                  id="offer-daily-limit"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={dailyLimit}
+                  onChange={(e) => {
+                    const next = Math.max(1, Number(e.target.value) || 20);
+                    onBatchSettingsChange(next, batchSize);
+                  }}
+                  className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-xs font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="offer-batch-size"
+                  className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400"
+                >
+                  Batch Pacing Size
+                </label>
+                <input
+                  id="offer-batch-size"
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={batchSize}
+                  onChange={(e) => {
+                    const next = Math.max(1, Number(e.target.value) || 5);
+                    onBatchSettingsChange(dailyLimit, next);
+                  }}
+                  className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-xs font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white"
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Editable Quote Service Prices */}
+        <div className="mt-5 space-y-2">
+          <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Quick Quote Pricing (₹)
+          </span>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {config.quoteServices.map((srv) => (
+              <div
+                key={srv.id}
+                className="flex items-center justify-between gap-2 rounded-2xl bg-[#F8F9FB] px-3.5 py-2"
+              >
+                <span className="truncate text-xs font-semibold text-[#18191C]">{srv.label}</span>
+                <div className="flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-2 py-1">
+                  <span className="text-[11px] font-bold text-slate-400">₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={srv.price}
+                    onChange={(e) => handleQuotePriceChange(srv.id, e.target.value)}
+                    className="w-16 font-mono text-xs font-bold tabular-nums text-[#18191C] outline-none"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Pitch & Follow-Up Templates Editor */}
+        <div className="mt-5 flex-1 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <Sparkles className="h-3.5 w-3.5 text-[#18191C]" />
+              Pitch &amp; Follow-Up Presets
+            </span>
+            <button
+              type="button"
+              onClick={() => onChange(DEFAULT_OFFER_CONFIG)}
+              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#18191C]"
+            >
+              <RotateCcw className="h-3 w-3" /> Reset defaults
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {PRESET_TABS.map((tab) => {
+              const selected = activePreset === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActivePreset(tab.id)}
+                  className={`cursor-pointer rounded-2xl border p-3 text-left transition ${
+                    selected
+                      ? `border-[#18191C] ${tab.bg} ring-1 ring-[#18191C]`
+                      : "border-[#EEF0F4] bg-white hover:bg-[#F8F9FB]"
+                  }`}
+                >
+                  <span className="block text-xs font-bold leading-snug text-[#18191C]">
+                    {tab.title}
+                  </span>
+                  <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{tab.subtitle}</p>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setActivePreset("followups")}
+              className={`sm:col-span-2 flex cursor-pointer items-center justify-between rounded-2xl border p-3 text-left transition ${
+                activePreset === "followups"
+                  ? "border-[#18191C] bg-[#FAF4E6] ring-1 ring-[#18191C]"
+                  : "border-[#EEF0F4] bg-white hover:bg-[#F8F9FB]"
+              }`}
+            >
+              <div>
+                <span className="flex items-center gap-1.5 text-xs font-bold text-[#18191C]">
+                  <Clock className="h-3.5 w-3.5" /> Follow-Up #1 (48h) &amp; Follow-Up #2 (5d)
+                </span>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Editable polite nudge templates with personalized {"{{demo_link}}"}
+                </p>
+              </div>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#78350F]">
+                48h Radar
+              </span>
+            </button>
+          </div>
+
+          {activePreset === "custom_niche" && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {NICHE_CATEGORIES.map((niche) => (
+                <button
+                  key={niche.id}
+                  type="button"
+                  onClick={() => setActiveNicheTab(niche.id)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                    activeNicheTab === niche.id
+                      ? "bg-[#18191C] text-white"
+                      : "bg-[#F4F5F7] text-slate-600 hover:text-[#18191C]"
+                  }`}
+                >
+                  {niche.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activePreset === "followups" && (
+            <div className="flex gap-1.5 pt-1">
+              {[
+                { id: "followup_48h" as const, label: "Follow-Up #1 (48h)" },
+                { id: "followup_5d" as const, label: "Follow-Up #2 (5d)" },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setActiveFollowupTab(f.id)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                    activeFollowupTab === f.id
+                      ? "bg-[#18191C] text-white"
+                      : "bg-[#F4F5F7] text-slate-600 hover:text-[#18191C]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Variable Insert Chips + Editor */}
+          <div className="space-y-2 rounded-3xl bg-[#F8F9FB] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#18191C]">Template Editor</span>
+              <div className="flex flex-wrap gap-1">
+                {["{{business_name}}", "{{city}}", "{{demo_link}}"].map((tok) => (
+                  <button
+                    key={tok}
+                    type="button"
+                    onClick={() => insertToken(tok)}
+                    className="cursor-pointer rounded-full bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#18191C] shadow-xs hover:bg-[#18191C] hover:text-white"
+                  >
+                    +{tok}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              rows={5}
+              value={currentTemplateValue}
+              onChange={(e) => handleTemplateChange(e.target.value)}
+              className="w-full resize-none rounded-2xl border border-[#E5E7EB] bg-white p-3.5 text-xs leading-relaxed text-[#18191C] outline-none focus:border-[#18191C]"
+            />
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#EEF0F4] pt-4">
+          <span className="text-[11px] font-medium text-slate-500">Changes save automatically</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-full bg-[#18191C] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#2A2C32]"
+          >
+            Done
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Compass,
   Key,
+  Layers,
   MapPin,
   MessageSquare,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { NICHE_CATEGORIES, type NicheFilter } from "@/lib/offers";
 
 const PRESET_LIMITS = [15, 25, 50, 100];
 
@@ -23,6 +25,8 @@ interface ScrapeModalProps {
   searchQuery: string;
   setSearchQuery: (v: string) => void;
   recentSearches: string[];
+  selectedScrapeNiche: NicheFilter;
+  setSelectedScrapeNiche: (v: NicheFilter) => void;
   maxResults: number;
   setMaxResults: (v: number) => void;
   effectiveLocation: string;
@@ -35,6 +39,7 @@ interface ScrapeModalProps {
   errorMessage: string | null;
   onSubmit: (e: React.FormEvent) => void;
   onOpenKeyModal: () => void;
+  onOpenOfferSettings: () => void;
 }
 
 export function ScrapeModal({
@@ -43,6 +48,8 @@ export function ScrapeModal({
   searchQuery,
   setSearchQuery,
   recentSearches,
+  selectedScrapeNiche,
+  setSelectedScrapeNiche,
   maxResults,
   setMaxResults,
   effectiveLocation,
@@ -55,6 +62,7 @@ export function ScrapeModal({
   errorMessage,
   onSubmit,
   onOpenKeyModal,
+  onOpenOfferSettings,
 }: ScrapeModalProps) {
   if (!open) return null;
 
@@ -118,6 +126,52 @@ export function ScrapeModal({
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
+            </div>
+
+            {/* Business Niche Category Tagging Pills */}
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-400">
+                  Niche Section &amp; Auto-Offer Matching
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenOfferSettings();
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-[#18191C] hover:underline"
+                >
+                  <Layers className="h-3 w-3" /> Offer Presets
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedScrapeNiche("all")}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                    selectedScrapeNiche === "all"
+                      ? "bg-[#18191C] text-white"
+                      : "bg-[#F4F5F7] text-slate-600 hover:text-[#18191C]"
+                  }`}
+                >
+                  Auto-detect
+                </button>
+                {NICHE_CATEGORIES.map((niche) => (
+                  <button
+                    key={niche.id}
+                    type="button"
+                    onClick={() => setSelectedScrapeNiche(niche.id)}
+                    className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      selectedScrapeNiche === niche.id
+                        ? "bg-[#18191C] text-white"
+                        : "bg-[#F4F5F7] text-slate-600 hover:text-[#18191C]"
+                    }`}
+                  >
+                    {niche.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Real User Recent Searches (no hardcoded cities) */}

@@ -1,5 +1,6 @@
 import type { CRMLead, CRMStatusFilter } from "./crm-types";
 import type { ScrapedLead } from "./types";
+import { classifyNiche, getNicheMeta } from "./offers";
 import { extractLocationFromQuery } from "./vcf";
 
 /** Build comprehensive notes string with address, rating, website */
@@ -20,8 +21,8 @@ export function scrapedToCRM(
   searchQuery: string
 ): CRMLead {
   const city = extractLocationFromQuery(searchQuery);
-  const parts = searchQuery.split(" in ");
-  const niche = lead.category || (parts.length >= 2 ? parts[0].trim() : "Local Business");
+  const nicheCategory = classifyNiche(lead.category, lead.title, searchQuery);
+  const niche = getNicheMeta(nicheCategory).label;
   const now = new Date().toISOString();
 
   return {
@@ -36,6 +37,7 @@ export function scrapedToCRM(
     details_received: false,
     in_progress: false,
     delivered: false,
+    quote_amount: 0,
     notes: buildLeadNotes(lead),
     msg_sent_at: "",
     last_updated: now,
@@ -44,6 +46,8 @@ export function scrapedToCRM(
     _category: lead.category,
     _rating: lead.rating,
     _reviewsCount: lead.reviewsCount,
+    _website: lead.website,
+    _address: lead.address,
   };
 }
 

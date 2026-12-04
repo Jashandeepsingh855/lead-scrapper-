@@ -1,32 +1,60 @@
 import type { ScrapedLead } from "./types";
 
 /**
- * Replaces dynamic template variables such as {cafe_name}, {business_name}, {location}, {phone}
- * with the lead's real attributes.
+ * Replaces dynamic template variables such as:
+ * {{business_name}}, {{city}}, {{demo_link}}, {business_name}, {cafe_name}, {location}, {phone}
  */
 export function renderPitchMessage(
   template: string,
   businessTitle: string,
   location?: string,
-  lead?: Partial<ScrapedLead>
+  lead?: Partial<ScrapedLead>,
+  demoLink?: string
 ): string {
-  let rendered = template
-    .replace(/\{cafe_name\}/gi, businessTitle.trim())
-    .replace(/\{business_name\}/gi, businessTitle.trim());
+  const safeTitle = businessTitle.trim();
+  const safeCity = (location || "your area").trim();
+  const safeDemo = demoLink?.trim();
 
-  if (location) {
-    rendered = rendered.replace(/\{location\}/gi, location.trim());
+  let rendered = template
+    .replace(/\{\{business_name\}\}/gi, safeTitle)
+    .replace(/\{cafe_name\}/gi, safeTitle)
+    .replace(/\{business_name\}/gi, safeTitle)
+    .replace(/\{\{city\}\}/gi, safeCity)
+    .replace(/\{location\}/gi, safeCity);
+
+  if (safeDemo) {
+    rendered = rendered
+      .replace(/\{\{demo_link\}\}/gi, ` (${safeDemo})`)
+      .replace(/\{demo_link\}/gi, ` (${safeDemo})`);
+  } else {
+    rendered = rendered
+      .replace(/\s*\{\{demo_link\}\}/gi, "")
+      .replace(/\s*\{demo_link\}/gi, "");
   }
 
   if (lead?.phone) {
-    rendered = rendered.replace(/\{phone\}/gi, lead.phone.trim());
+    rendered = rendered
+      .replace(/\{\{phone\}\}/gi, lead.phone.trim())
+      .replace(/\{phone\}/gi, lead.phone.trim());
   }
 
   if (lead?.rating) {
     rendered = rendered.replace(/\{rating\}/gi, lead.rating.toFixed(1));
   }
 
-  return rendered;
+  return rendered.trim();
+}
+
+/**
+ * Builds a clean tel: URL by stripping spaces/dashes/parens so macOS FaceTime,
+ * iPhone Continuity, and mobile dialers launch immediately.
+ */
+export function buildTelUrl(phone: string, whatsappPhone?: string): string {
+  const source = (phone || whatsappPhone || "").trim();
+  const hasPlus = source.startsWith("+");
+  const digits = (hasPlus ? source : whatsappPhone || source).replace(/\D/g, "");
+  if (!digits) return "tel:";
+  return `tel:${hasPlus || digits.length > 10 ? `+${digits}` : digits}`;
 }
 
 /**

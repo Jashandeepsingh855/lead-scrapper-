@@ -1,0 +1,492 @@
+import type { CRMLead } from "./crm-types";
+import type { ScrapedLead } from "./types";
+
+export type NicheCategory = "hospitality" | "medical" | "retail" | "other";
+
+export type NicheFilter = "all" | NicheCategory;
+
+export type ServicePresetId =
+  | "hospitality_bundle"
+  | "menu_redesign"
+  | "smart_qr"
+  | "custom_niche";
+
+export type ScriptStageId = "initial" | "followup_48h" | "followup_5d";
+
+export interface QuoteServiceItem {
+  id: string;
+  label: string;
+  price: number;
+}
+
+export interface NicheMeta {
+  id: NicheCategory;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}
+
+export const NICHE_CATEGORIES: NicheMeta[] = [
+  {
+    id: "hospitality",
+    label: "Cafés & Restaurants",
+    shortLabel: "Cafés & Food",
+    badgeClass: "bg-[#FAF4E6] text-[#78350F] border-[#F2E6CA]",
+  },
+  {
+    id: "medical",
+    label: "Hospitals & Clinics",
+    shortLabel: "Medical",
+    badgeClass: "bg-[#E9F7EF] text-[#14532D] border-[#D3EFE0]",
+  },
+  {
+    id: "retail",
+    label: "Salons, Gyms & Retail",
+    shortLabel: "Salons & Retail",
+    badgeClass: "bg-[#F1EEFC] text-[#3B2E7E] border-[#E3DDFB]",
+  },
+  {
+    id: "other",
+    label: "Other Businesses",
+    shortLabel: "Other",
+    badgeClass: "bg-[#F4F5F7] text-slate-600 border-[#E5E7EB]",
+  },
+];
+
+export const DEFAULT_QUOTE_SERVICES: QuoteServiceItem[] = [
+  { id: "menu_redesign", label: "Menu Redesign", price: 1499 },
+  { id: "digital_qr_menu", label: "Digital QR Menu", price: 999 },
+  { id: "smart_qr_stand", label: "All-in-One Smart QR Standee", price: 999 },
+  { id: "hospitality_bundle", label: "Full Hospitality Bundle", price: 2199 },
+];
+
+export interface OfferSettingsConfig {
+  autoAttachMenuQr: boolean;
+  autoAttachSmartQr: boolean;
+  preferCustomNicheTemplate: boolean;
+  baseDemoUrl: string;
+  upiId: string;
+  quoteServices: QuoteServiceItem[];
+  presetTemplates: {
+    menu_redesign: string;
+    smart_qr: string;
+    hospitality_bundle: string;
+  };
+  nicheTemplates: Record<NicheCategory, string>;
+  followUpTemplates: {
+    followup_48h: string;
+    followup_5d: string;
+  };
+}
+
+export const SERVICE_PRESET_LABELS: Record<ServicePresetId, string> = {
+  hospitality_bundle: "Combined Bundle",
+  menu_redesign: "Menu Redesign Only",
+  smart_qr: "All-in-One Smart QR",
+  custom_niche: "Custom Niche Template",
+};
+
+export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
+  autoAttachMenuQr: true,
+  autoAttachSmartQr: true,
+  preferCustomNicheTemplate: false,
+  baseDemoUrl: "",
+  upiId: "",
+  quoteServices: DEFAULT_QUOTE_SERVICES,
+  presetTemplates: {
+    menu_redesign:
+      "Hi {{business_name}} team! Came across your listing in {{city}} and noticed you could convert far more walk-in guests by upgrading paper/PDF menus into a custom high-converting print & web QR Menu. I mocked up a quick sample concept{{demo_link}} — would you like to take a look?",
+    smart_qr:
+      "Hi {{business_name}} team! Found you in {{city}} on Google Maps. We set up custom branded All-in-One Smart QR & NFC Stands that give your customers 1-tap access to Google Reviews, One-Tap Contact Save & Call, Direct WhatsApp Chat, Instagram, and Website links{{demo_link}}. Open to seeing a quick demo for {{business_name}}?",
+    hospitality_bundle:
+      "Hi {{business_name}} team! Saw your place in {{city}} on Google Maps. We help cafés & restaurants boost repeat orders and 5-star reviews with a complete growth bundle:\n1) Custom Menu Redesign + Interactive Web QR Menu\n2) Branded All-in-One Smart QR Stand (Google Reviews + 1-Tap Contact Save + Direct WhatsApp + Instagram){{demo_link}}\nWould you like me to share a quick demo tailored for {{business_name}}?",
+  },
+  nicheTemplates: {
+    hospitality:
+      "Hi {{business_name}} team! Saw your spot in {{city}} on Google Maps and put together a quick QR Menu + Smart Review Stand idea{{demo_link}}. Happy to send it over if you'd like to see it!",
+    medical:
+      "Hi {{business_name}} team! Found your clinic in {{city}} on Google Maps. We help clinics get consistent 5-star patient reviews and instant appointment inquiries using an All-in-One Smart QR & NFC Desk Stand (Google Reviews + 1-Tap Contact Save + Direct Call/WhatsApp){{demo_link}}. Want to see how it looks for your reception?",
+    retail:
+      "Hi {{business_name}} team! Came across your business in {{city}} on Google Maps. We design custom All-in-One Smart QR Counter Stands that let customers tap/scan for Google Reviews, Save Contact, Direct WhatsApp, and Instagram in 1 second{{demo_link}}. Can I send a quick preview?",
+    other:
+      "Hi {{business_name}} team! Found your business in {{city}} on Google Maps. We build custom All-in-One Smart QR Cards & Stands for Google Reviews, 1-Tap Contact Save, Direct Call, WhatsApp, and Website links{{demo_link}}. Would you like a quick preview?",
+  },
+  followUpTemplates: {
+    followup_48h:
+      "Hi {{business_name}} team, quick follow-up in case my earlier message got buried! I finished putting together a custom preview link for {{business_name}} in {{city}}{{demo_link}}. Let me know if you'd like me to customize anything on it.",
+    followup_5d:
+      "Hi {{business_name}} team! Sharing one last note on the Smart QR & digital growth setup for your {{city}} location{{demo_link}}. Whenever you're ready to boost Google reviews & repeat walk-ins, just reply here and we'll get it live in 24 hours!",
+  },
+};
+
+const OFFER_SETTINGS_STORAGE_KEY = "leadflow_offer_settings_v1";
+
+/** Persistence adapter for OfferSettingsConfig (swap with Supabase client later) */
+export function loadOfferSettings(): OfferSettingsConfig {
+  if (typeof window === "undefined") return DEFAULT_OFFER_CONFIG;
+  try {
+    const raw = localStorage.getItem(OFFER_SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_OFFER_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<OfferSettingsConfig> & { demoLink?: string };
+    return {
+      autoAttachMenuQr:
+        typeof parsed.autoAttachMenuQr === "boolean"
+          ? parsed.autoAttachMenuQr
+          : DEFAULT_OFFER_CONFIG.autoAttachMenuQr,
+      autoAttachSmartQr:
+        typeof parsed.autoAttachSmartQr === "boolean"
+          ? parsed.autoAttachSmartQr
+          : DEFAULT_OFFER_CONFIG.autoAttachSmartQr,
+      preferCustomNicheTemplate:
+        typeof parsed.preferCustomNicheTemplate === "boolean"
+          ? parsed.preferCustomNicheTemplate
+          : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
+      baseDemoUrl:
+        typeof parsed.baseDemoUrl === "string"
+          ? parsed.baseDemoUrl
+          : typeof parsed.demoLink === "string"
+          ? parsed.demoLink
+          : "",
+      upiId: typeof parsed.upiId === "string" ? parsed.upiId : "",
+      quoteServices:
+        Array.isArray(parsed.quoteServices) && parsed.quoteServices.length > 0
+          ? parsed.quoteServices
+          : DEFAULT_QUOTE_SERVICES,
+      presetTemplates: {
+        ...DEFAULT_OFFER_CONFIG.presetTemplates,
+        ...(parsed.presetTemplates || {}),
+      },
+      nicheTemplates: {
+        ...DEFAULT_OFFER_CONFIG.nicheTemplates,
+        ...(parsed.nicheTemplates || {}),
+      },
+      followUpTemplates: {
+        ...DEFAULT_OFFER_CONFIG.followUpTemplates,
+        ...(parsed.followUpTemplates || {}),
+      },
+    };
+  } catch {
+    return DEFAULT_OFFER_CONFIG;
+  }
+}
+
+export function saveOfferSettings(config: OfferSettingsConfig): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(OFFER_SETTINGS_STORAGE_KEY, JSON.stringify(config));
+  } catch {}
+}
+
+const NICHE_KEYWORDS: Record<Exclude<NicheCategory, "other">, RegExp> = {
+  hospitality:
+    /\b(cafe|coffee|restaurant|bistro|bakery|pastry|pizza|burger|diner|tea|chai|lounge|food|dhaba|sweet|kitchen|bar|pub|ice\s*cream|juice|eatery|catering|hospitality)\b/i,
+  medical:
+    /\b(hospital|clinic|dentist|dental|doctor|medical|pharmacy|chemist|health|physio|diagnostic|eye|ortho|vet|pathology|lab|nursing|implant)\b/i,
+  retail:
+    /\b(salon|spa|gym|fitness|yoga|boutique|shop|store|retail|apparel|electronics|mart|supermarket|jewel|barber|beauty|studio|parlour|parlor|fashion|hardware|furniture)\b/i,
+};
+
+/** Classify raw Google Maps category / title / search query into one of 4 business niche sections */
+export function classifyNiche(
+  category?: string,
+  title?: string,
+  searchQuery?: string
+): NicheCategory {
+  const haystack = `${category ?? ""} ${title ?? ""} ${searchQuery ?? ""}`;
+  if (NICHE_KEYWORDS.hospitality.test(haystack)) return "hospitality";
+  if (NICHE_KEYWORDS.medical.test(haystack)) return "medical";
+  if (NICHE_KEYWORDS.retail.test(haystack)) return "retail";
+  return "other";
+}
+
+export function getNicheMeta(niche: NicheCategory): NicheMeta {
+  return NICHE_CATEGORIES.find((c) => c.id === niche) || NICHE_CATEGORIES[3];
+}
+
+/** Smart niche-to-pitch auto-selection based on default service toggles */
+export function resolveDefaultOfferForNiche(
+  niche: NicheCategory,
+  config: OfferSettingsConfig
+): ServicePresetId {
+  if (config.preferCustomNicheTemplate) return "custom_niche";
+
+  if (niche === "hospitality") {
+    if (config.autoAttachMenuQr && config.autoAttachSmartQr) return "hospitality_bundle";
+    if (config.autoAttachMenuQr) return "menu_redesign";
+    if (config.autoAttachSmartQr) return "smart_qr";
+    return "hospitality_bundle";
+  }
+
+  if (config.autoAttachSmartQr) return "smart_qr";
+  return "custom_niche";
+}
+
+/** Returns the active raw pitch template string for a given preset + niche */
+export function resolveOfferTemplate(
+  presetId: ServicePresetId,
+  niche: NicheCategory,
+  config: OfferSettingsConfig
+): string {
+  if (presetId === "custom_niche") return config.nicheTemplates[niche];
+  return config.presetTemplates[presetId];
+}
+
+/** Build personalized preview link from baseDemoUrl */
+export function buildPersonalizedDemoUrl(
+  baseUrl: string,
+  businessName: string,
+  city: string,
+  nicheLabel: string
+): string {
+  const trimmed = baseUrl.trim();
+  if (!trimmed) return "";
+  const sep = trimmed.includes("?") ? "&" : "?";
+  const params = new URLSearchParams({
+    name: businessName.trim(),
+    city: city.trim() || "Local",
+    niche: nicheLabel.trim(),
+  });
+  return `${trimmed}${sep}${params.toString()}`;
+}
+
+/** Normalize phone digits to a canonical 10-digit tail key (strips +91 / 0 / spaces / punctuation) */
+export function normalizePhoneKey(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+/** Cross-scrape duplicate blocker against both active scraped leads and synced CRM leads */
+export function deduplicateScrapedLeads(
+  incoming: ScrapedLead[],
+  existingLeads: ScrapedLead[],
+  existingCrm: CRMLead[]
+): { added: ScrapedLead[]; skippedCount: number } {
+  const seenKeys = new Set<string>();
+  const register = (p?: string) => {
+    const k = p ? normalizePhoneKey(p) : "";
+    if (k) seenKeys.add(k);
+  };
+  existingLeads.forEach((l) => {
+    register(l.whatsappPhone);
+    register(l.phone);
+  });
+  existingCrm.forEach((c) => {
+    register(c.contact);
+    register(c._whatsappPhone);
+  });
+
+  const added: ScrapedLead[] = [];
+  let skippedCount = 0;
+
+  for (const lead of incoming) {
+    const k = normalizePhoneKey(lead.whatsappPhone || lead.phone);
+    if (k && seenKeys.has(k)) {
+      skippedCount++;
+      continue;
+    }
+    if (k) seenKeys.add(k);
+    added.push(lead);
+  }
+
+  return { added, skippedCount };
+}
+
+/** Compute Google Maps Opportunity Score & gap badges */
+export function computeOpportunity(lead: ScrapedLead): {
+  needsReviewQr: boolean;
+  needsDigitalHub: boolean;
+  score: number;
+} {
+  const lowRating = typeof lead.rating === "number" && lead.rating < 4.2;
+  const lowReviews = typeof lead.reviewsCount === "number" && lead.reviewsCount < 50;
+  const needsReviewQr = lowRating || lowReviews;
+
+  const socialOnlyRegex =
+    /instagram\.com|facebook\.com|fb\.com|linktr\.ee|wa\.me|whatsapp\.com/i;
+  const needsDigitalHub = !lead.website || socialOnlyRegex.test(lead.website);
+
+  let score = 0;
+  if (needsReviewQr) score += 2;
+  if (typeof lead.reviewsCount === "number" && lead.reviewsCount < 15) score += 1;
+  if (needsDigitalHub) score += 2;
+
+  return { needsReviewQr, needsDigitalHub, score };
+}
+
+/** 48-hour follow-up radar check (pure w.r.t. nowMs) */
+export function isFollowUpDue(
+  crm: CRMLead | undefined,
+  nowMs: number,
+  thresholdHours = 48
+): boolean {
+  if (!crm || !crm.msg_sent || crm.replied || !crm.msg_sent_at || nowMs <= 0) {
+    return false;
+  }
+  const sentMs = new Date(crm.msg_sent_at).getTime();
+  if (!Number.isFinite(sentMs)) return false;
+  return nowMs - sentMs >= thresholdHours * 60 * 60 * 1000;
+}
+
+/** Build formatted itemized WhatsApp quote with UPI details */
+export function buildQuoteMessage(
+  businessName: string,
+  services: QuoteServiceItem[],
+  upiId: string
+): { message: string; total: number; summary: string } {
+  const total = services.reduce((acc, s) => acc + s.price, 0);
+  const lines = services.map(
+    (s) => `• ${s.label}: ₹${s.price.toLocaleString("en-IN")}`
+  );
+  const summary = services.map((s) => s.label).join(" + ");
+  const paymentLine = upiId.trim()
+    ? `\nUPI / Payment Link: ${upiId.trim()}\n(Share screenshot once paid and we'll start right away!)`
+    : "\nReply YES to lock this in and we'll share payment details to begin today!";
+
+  const message = `Hi ${businessName.trim()} team! Here's your customized quote:\n\n${lines.join(
+    "\n"
+  )}\n\nTotal Investment: ₹${total.toLocaleString("en-IN")}${paymentLine}`;
+
+  return { message, total, summary };
+}
+
+/** Parse logged quote amount from Sheet notes (e.g. [Quote: ₹2,199 · ...]) */
+export function parseQuoteAmountFromNotes(notes?: string): number {
+  if (!notes) return 0;
+  const match = notes.match(/\[Quote:\s*₹?([\d,]+)/i);
+  if (!match) return 0;
+  const parsed = parseInt(match[1].replace(/,/g, ""), 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Cleanly upsert metadata bracket tags (e.g. [Offer: ...], [Call: ...], [Quote: ...]) inside Sheet notes */
+export function upsertNoteTag(
+  existingNotes: string,
+  tagName: string,
+  tagValue: string
+): string {
+  const tagRegex = new RegExp(`(?:\\s*·\\s*)?\\[${tagName}:[^\\]]*\\](?:\\s*·\\s*)?`, "gi");
+  const cleaned = existingNotes
+    .replace(tagRegex, " · ")
+    .replace(/^(?:\s*·\s*)+|(?:\s*·\s*)+$/g, "")
+    .trim();
+  const newTag = `[${tagName}: ${tagValue}]`;
+  return cleaned ? `${cleaned} · ${newTag}` : newTag;
+}
+
+export interface CityStat {
+  city: string;
+  total: number;
+  sent: number;
+  replied: number;
+  delivered: number;
+  replyRate: number;
+  winRate: number;
+  revenue: number;
+}
+
+export interface ServiceStat {
+  name: string;
+  sent: number;
+  replied: number;
+  delivered: number;
+  winRate: number;
+  revenue: number;
+}
+
+export function computeWinRateAnalytics(crmLeads: CRMLead[]): {
+  totalRevenueWon: number;
+  activePipelineRevenue: number;
+  wonCount: number;
+  activeCount: number;
+  cityStats: CityStat[];
+  serviceStats: ServiceStat[];
+} {
+  let totalRevenueWon = 0;
+  let activePipelineRevenue = 0;
+  let wonCount = 0;
+  let activeCount = 0;
+
+  const cityMap = new Map<
+    string,
+    { total: number; sent: number; replied: number; delivered: number; revenue: number }
+  >();
+  const serviceMap = new Map<
+    string,
+    { sent: number; replied: number; delivered: number; revenue: number }
+  >();
+
+  for (const l of crmLeads) {
+    const city = (l.city || "Unspecified").trim();
+    const quoteVal =
+      typeof l.quote_amount === "number" && l.quote_amount > 0
+        ? l.quote_amount
+        : parseQuoteAmountFromNotes(l.notes);
+
+    if (l.delivered) {
+      wonCount++;
+      totalRevenueWon += quoteVal;
+    } else if (l.in_progress || l.details_received || l.demo_sent) {
+      activeCount++;
+      activePipelineRevenue += quoteVal;
+    }
+
+    const cEntry = cityMap.get(city) || {
+      total: 0,
+      sent: 0,
+      replied: 0,
+      delivered: 0,
+      revenue: 0,
+    };
+    cEntry.total++;
+    if (l.msg_sent) cEntry.sent++;
+    if (l.replied) cEntry.replied++;
+    if (l.delivered) {
+      cEntry.delivered++;
+      cEntry.revenue += quoteVal;
+    }
+    cityMap.set(city, cEntry);
+
+    const offerMatch = l.notes?.match(/\[Offer:\s*([^\]]+)\]/i);
+    const serviceKey = offerMatch ? offerMatch[1].trim() : l.niche || "General";
+    const sEntry = serviceMap.get(serviceKey) || {
+      sent: 0,
+      replied: 0,
+      delivered: 0,
+      revenue: 0,
+    };
+    if (l.msg_sent) sEntry.sent++;
+    if (l.replied) sEntry.replied++;
+    if (l.delivered) {
+      sEntry.delivered++;
+      sEntry.revenue += quoteVal;
+    }
+    serviceMap.set(serviceKey, sEntry);
+  }
+
+  const cityStats: CityStat[] = Array.from(cityMap.entries())
+    .map(([city, v]) => ({
+      city,
+      ...v,
+      replyRate: v.sent > 0 ? Math.round((v.replied / v.sent) * 100) : 0,
+      winRate: v.sent > 0 ? Math.round((v.delivered / v.sent) * 100) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  const serviceStats: ServiceStat[] = Array.from(serviceMap.entries())
+    .map(([name, v]) => ({
+      name,
+      ...v,
+      winRate: v.sent > 0 ? Math.round((v.delivered / v.sent) * 100) : 0,
+    }))
+    .sort((a, b) => b.sent - a.sent);
+
+  return {
+    totalRevenueWon,
+    activePipelineRevenue,
+    wonCount,
+    activeCount,
+    cityStats,
+    serviceStats,
+  };
+}

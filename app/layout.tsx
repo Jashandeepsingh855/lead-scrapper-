@@ -28,7 +28,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${plusJakarta.variable} ${geistMono.variable} min-h-screen bg-[#18191C] font-sans text-[#18191C] antialiased selection:bg-[#B8D4F8] selection:text-[#18191C]`}
+        className={`${plusJakarta.variable} ${geistMono.variable} min-h-screen bg-[#B2B5B8] font-sans text-[#1D1E22] antialiased selection:bg-[#F7D774] selection:text-[#1D1E22]`}
       >
         <SmoothScrollProvider>{children}</SmoothScrollProvider>
       </body>

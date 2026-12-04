@@ -4,27 +4,36 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
+  BarChart3,
+  Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
+  Clock,
   Compass,
   Copy,
   Download,
   ExternalLink,
   FileDown,
+  HelpCircle,
+  Home,
+  IndianRupee,
   Key,
-  LayoutGrid,
+  Layers,
   ListChecks,
   MessageSquare,
+  MoreHorizontal,
+  PhoneCall,
   Plus,
   RefreshCw,
   Search,
   Send,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Star,
   Trash2,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead, CRMStatusFilter } from "@/lib/crm-types";
@@ -34,10 +43,31 @@ import {
   extractLocationFromQuery,
 } from "@/lib/vcf";
 import {
+  buildTelUrl,
   buildWhatsAppDesktopUrl,
   buildWhatsAppWebUrl,
   renderPitchMessage,
 } from "@/lib/whatsapp";
+import {
+  buildPersonalizedDemoUrl,
+  classifyNiche,
+  computeOpportunity,
+  computeWinRateAnalytics,
+  deduplicateScrapedLeads,
+  DEFAULT_OFFER_CONFIG,
+  getNicheMeta,
+  isFollowUpDue,
+  loadOfferSettings,
+  NICHE_CATEGORIES,
+  resolveDefaultOfferForNiche,
+  resolveOfferTemplate,
+  saveOfferSettings,
+  SERVICE_PRESET_LABELS,
+  upsertNoteTag,
+  type NicheCategory,
+  type NicheFilter,
+  type OfferSettingsConfig,
+} from "@/lib/offers";
 import {
   appendLeadsToSheet,
   buildLeadNotes,
@@ -47,8 +77,17 @@ import {
   sortByLastUpdated,
   syncLeadToSheet,
 } from "@/lib/crm";
+import {
+  fetchLeadsFromSupabase,
+  isSupabaseConfigured,
+  loadAgencySettingsFromSupabase,
+  saveAgencySettingsToSupabase,
+  upsertLeadsToSupabase,
+  upsertSingleLeadToSupabase,
+} from "@/lib/supabase";
 import CRMTable from "@/components/CRMTable";
 import LeadDrawer from "@/components/LeadDrawer";
+import OfferSettingsDrawer from "@/components/OfferSettingsDrawer";
 import {
   AndroidGuideModal,
   KeyPoolModal,
@@ -57,9 +96,17 @@ import {
 
 const DEFAULT_PITCH_TEMPLATE = `Hi {business_name} team! Came across your listing in {location} on Google Maps. Quick question — are you looking to bring in more local customers this month?`;
 
-type NavView = "overview" | "pipeline" | "settings";
+type NavView = "overview" | "pipeline" | "analytics" | "settings";
 type Timeframe = "TODAY" | "7D" | "ALL";
-type OverviewFilter = "all" | "pending" | "msg_sent" | "replied" | "demo_sent" | "delivered" | "starred";
+type OverviewFilter =
+  | "all"
+  | "pending"
+  | "msg_sent"
+  | "followup_due"
+  | "replied"
+  | "demo_sent"
+  | "delivered"
+  | "starred";
 
 const ROW_STAGE_PILLS: { key: CRMCheckField; label: string; activeCls: string }[] = [
   { key: "msg_sent", label: "Msg Sent", activeCls: "bg-[#F1EEFC] text-[#3B2E7E]" },
@@ -72,18 +119,23 @@ export default function LeadDashboardPage() {
   // Navigation & UI Modals
   const [navView, setNavView] = useState<NavView>("overview");
   const [isScrapeModalOpen, setIsScrapeModalOpen] = useState(false);
+  const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState(false);
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
   const [selectedLead, setSelectedLead] = useState<ScrapedLead | null>(null);
   const [showSearchInput, setShowSearchInput] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Scraper & Pitch State
+  // Scraper, Offer & Pitch State
   const [searchQuery, setSearchQuery] = useState("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [selectedScrapeNiche, setSelectedScrapeNiche] = useState<NicheFilter>("all");
   const [maxResults, setMaxResults] = useState<number>(20);
   const [locationOverride, setLocationOverride] = useState<string>("");
   const [pitchTemplate, setPitchTemplate] = useState<string>(DEFAULT_PITCH_TEMPLATE);
+  const [offerConfig, setOfferConfig] = useState<OfferSettingsConfig>(DEFAULT_OFFER_CONFIG);
+  const [dailyLimit, setDailyLimit] = useState<number>(20);
+  const [batchSize, setBatchSize] = useState<number>(5);
   const [leads, setLeads] = useState<ScrapedLead[]>([]);
   const [scrapeStats, setScrapeStats] = useState<{ totalRaw: number; filteredOut: number } | null>(null);
   const [isScraping, setIsScraping] = useState(false);
@@ -116,8 +168,13 @@ export default function LeadDashboardPage() {
   const [timeframe, setTimeframe] = useState<Timeframe>("TODAY");
   const [tableFilter, setTableFilter] = useState("");
   const [overviewFilter, setOverviewFilter] = useState<OverviewFilter>("all");
+  const [nicheFilter, setNicheFilter] = useState<NicheFilter>("all");
+  const [sortByOpportunity, setSortByOpportunity] = useState(false);
+  const [scrapeToast, setScrapeToast] = useState<string | null>(null);
   const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
+  const [calledIds, setCalledIds] = useState<Set<string>>(new Set());
   const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
+  const [leadNicheOverrides, setLeadNicheOverrides] = useState<Record<string, NicheCategory>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadSuccessPlatform, setDownloadSuccessPlatform] = useState<VcfPlatform | null>(null);
   const [isMounted, setIsMounted] = useState(false);
@@ -186,6 +243,20 @@ export default function LeadDashboardPage() {
           const parsed = JSON.parse(savedRecent);
           if (Array.isArray(parsed)) setRecentSearches(parsed);
         }
+
+        const savedCalled = localStorage.getItem("leadflow_called_ids");
+        if (savedCalled) {
+          const parsed = JSON.parse(savedCalled);
+          if (Array.isArray(parsed)) setCalledIds(new Set(parsed));
+        }
+
+        const savedNiches = localStorage.getItem("leadflow_niche_overrides");
+        if (savedNiches) {
+          const parsed = JSON.parse(savedNiches);
+          if (parsed && typeof parsed === "object") setLeadNicheOverrides(parsed);
+        }
+
+        setOfferConfig(loadOfferSettings());
       } catch {}
     });
     return () => cancelAnimationFrame(id);
@@ -197,14 +268,30 @@ export default function LeadDashboardPage() {
     try {
       localStorage.setItem("leadflow_pitch_template", pitchTemplate);
       localStorage.setItem("leadflow_opened_ids", JSON.stringify(Array.from(openedIds)));
+      localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
       localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
+      localStorage.setItem("leadflow_niche_overrides", JSON.stringify(leadNicheOverrides));
       localStorage.setItem("leadflow_last_query", searchQuery);
       localStorage.setItem("leadflow_recent_searches", JSON.stringify(recentSearches));
+      saveOfferSettings(offerConfig);
       if (leads.length > 0) localStorage.setItem("leadflow_saved_leads", JSON.stringify(leads));
       if (scrapeStats) localStorage.setItem("leadflow_saved_stats", JSON.stringify(scrapeStats));
       if (crmLeads.length > 0) localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
     } catch {}
-  }, [isMounted, pitchTemplate, openedIds, starredIds, searchQuery, recentSearches, leads, scrapeStats, crmLeads]);
+  }, [
+    isMounted,
+    pitchTemplate,
+    openedIds,
+    calledIds,
+    starredIds,
+    leadNicheOverrides,
+    offerConfig,
+    searchQuery,
+    recentSearches,
+    leads,
+    scrapeStats,
+    crmLeads,
+  ]);
 
   // Fetch initial Key Pool & Google Sheet leads
   useEffect(() => {
@@ -239,6 +326,32 @@ export default function LeadDashboardPage() {
         }
       })
       .catch(() => {});
+
+    if (isSupabaseConfigured) {
+      loadAgencySettingsFromSupabase()
+        .then((res) => {
+          if (!res) return;
+          setOfferConfig(res.config);
+          setDailyLimit(res.dailyLimit);
+          setBatchSize(res.batchSize);
+        })
+        .catch(() => {});
+
+      fetchLeadsFromSupabase()
+        .then((sbLeads) => {
+          if (!sbLeads || sbLeads.length === 0) return;
+          setCrmLeads((prev) => {
+            const map = new Map<string, CRMLead>();
+            prev.forEach((l) => map.set(l.id || l.contact, l));
+            sbLeads.forEach((l) => {
+              const k = l.id || l.contact;
+              map.set(k, { ...(map.get(k) || {}), ...l });
+            });
+            return Array.from(map.values());
+          });
+        })
+        .catch(() => {});
+    }
   }, []);
 
   // ⌘K / Ctrl+K Quick Search Shortcut
@@ -278,7 +391,7 @@ export default function LeadDashboardPage() {
       );
     }, bentoGridRef);
     return () => ctx.revert();
-  }, [isMounted, navView, leads.length, overviewFilter]);
+  }, [isMounted, navView, leads.length, overviewFilter, nicheFilter, sortByOpportunity]);
 
   // Derived Location
   const autoDetectedLocation = useMemo(() => extractLocationFromQuery(searchQuery), [searchQuery]);
@@ -300,17 +413,56 @@ export default function LeadDashboardPage() {
     [crmMap]
   );
 
-  // Filtered Leads for Overview List
+  const getLeadNiche = useCallback(
+    (lead: ScrapedLead): NicheCategory => {
+      if (leadNicheOverrides[lead.id]) return leadNicheOverrides[lead.id];
+      const crmNiche = getCrmForLead(lead)?.niche;
+      const matched = NICHE_CATEGORIES.find((c) => c.label === crmNiche);
+      if (matched) return matched.id;
+      return classifyNiche(lead.category, lead.title, searchQuery);
+    },
+    [leadNicheOverrides, getCrmForLead, searchQuery]
+  );
+
+  const nicheCounts = useMemo(() => {
+    const counts: Record<NicheFilter, number> = {
+      all: leads.length,
+      hospitality: 0,
+      medical: 0,
+      retail: 0,
+      other: 0,
+    };
+    leads.forEach((l) => {
+      counts[getLeadNiche(l)]++;
+    });
+    return counts;
+  }, [leads, getLeadNiche]);
+
+  const followUpDueCount = useMemo(() => {
+    return leads.filter((l) => isFollowUpDue(getCrmForLead(l), nowMs)).length;
+  }, [leads, getCrmForLead, nowMs]);
+
+  const analytics = useMemo(() => computeWinRateAnalytics(crmLeads), [crmLeads]);
+
+  // Filtered & Optionally Opportunity-Sorted Leads for Overview List
   const filteredLeads = useMemo(() => {
     const q = tableFilter.trim().toLowerCase();
-    return leads
-      .map((lead, index) => ({ lead, index }))
-      .filter(({ lead, index }) => {
+    const list = leads
+      .map((lead, index) => ({
+        lead,
+        index,
+        niche: getLeadNiche(lead),
+        opportunity: computeOpportunity(lead),
+      }))
+      .filter(({ lead, index, niche }) => {
+        if (nicheFilter !== "all" && niche !== nicheFilter) return false;
+
         const crm = getCrmForLead(lead);
         const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
 
         if (overviewFilter === "pending" && isSent) return false;
         if (overviewFilter === "msg_sent" && !isSent) return false;
+        if (overviewFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
         if (overviewFilter === "replied" && !crm?.replied) return false;
         if (overviewFilter === "demo_sent" && !crm?.demo_sent) return false;
         if (overviewFilter === "delivered" && !crm?.delivered) return false;
@@ -323,10 +475,28 @@ export default function LeadDashboardPage() {
           lead.title.toLowerCase().includes(q) ||
           lead.phone.toLowerCase().includes(q) ||
           (lead.address?.toLowerCase().includes(q) ?? false) ||
-          (lead.category?.toLowerCase().includes(q) ?? false)
+          (lead.category?.toLowerCase().includes(q) ?? false) ||
+          getNicheMeta(niche).label.toLowerCase().includes(q)
         );
       });
-  }, [leads, tableFilter, overviewFilter, openedIds, starredIds, effectiveLocation, getCrmForLead]);
+
+    if (sortByOpportunity) {
+      return [...list].sort((a, b) => b.opportunity.score - a.opportunity.score);
+    }
+    return list;
+  }, [
+    leads,
+    tableFilter,
+    overviewFilter,
+    nicheFilter,
+    sortByOpportunity,
+    openedIds,
+    starredIds,
+    effectiveLocation,
+    nowMs,
+    getCrmForLead,
+    getLeadNiche,
+  ]);
 
   // Metrics Calculation for Bento Cards
   const bentoMetrics = useMemo(() => {
@@ -386,15 +556,28 @@ export default function LeadDashboardPage() {
     };
   }, [leads, crmLeads, openedIds, timeframe, maxResults, getCrmForLead, nowMs]);
 
-  // Next Batch of 5 unsent leads
+  // Next Batch of unsent leads (respecting configurable batchSize)
   const nextBatchLeads = useMemo(() => {
+    const limit = Math.max(1, batchSize);
     return leads
       .filter((l) => {
         const c = getCrmForLead(l);
         return !c?.msg_sent && !openedIds.has(l.id);
       })
-      .slice(0, 5);
-  }, [leads, openedIds, getCrmForLead]);
+      .slice(0, limit);
+  }, [leads, openedIds, getCrmForLead, batchSize]);
+
+  // Top 3 actionable leads for Priority Outreach stack (48h follow-ups first, then highest opportunity)
+  const priorityLeads = useMemo(() => {
+    return [...leads]
+      .sort((a, b) => {
+        const dueA = isFollowUpDue(getCrmForLead(a), nowMs) ? 1 : 0;
+        const dueB = isFollowUpDue(getCrmForLead(b), nowMs) ? 1 : 0;
+        if (dueA !== dueB) return dueB - dueA;
+        return computeOpportunity(b).score - computeOpportunity(a).score;
+      })
+      .slice(0, 3);
+  }, [leads, getCrmForLead, nowMs]);
 
   // CRM Pipeline derivations
   const crmCities = useMemo(() => {
@@ -480,8 +663,11 @@ export default function LeadDashboardPage() {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       ...patch,
     };
-    const res = await syncLeadToSheet(fullRecord);
-    if (res.ok) triggerSyncPulse();
+    const [sheetRes, sbRes] = await Promise.all([
+      syncLeadToSheet(fullRecord),
+      upsertSingleLeadToSupabase(fullRecord),
+    ]);
+    if (sheetRes.ok || sbRes.ok) triggerSyncPulse();
   }
 
   async function handleSaveNotes(lead: ScrapedLead, notes: string) {
@@ -492,17 +678,68 @@ export default function LeadDashboardPage() {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       ...patch,
     };
-    const res = await syncLeadToSheet(fullRecord);
-    if (res.ok) triggerSyncPulse();
+    const [sheetRes, sbRes] = await Promise.all([
+      syncLeadToSheet(fullRecord),
+      upsertSingleLeadToSupabase(fullRecord),
+    ]);
+    if (sheetRes.ok || sbRes.ok) triggerSyncPulse();
+  }
+
+  function handleDirectCall(lead: ScrapedLead) {
+    setCalledIds((prev) => new Set([...prev, lead.id]));
+    const existing = getCrmForLead(lead);
+    const niche = getLeadNiche(lead);
+    const nicheLabel = getNicheMeta(niche).label;
+    const baseNotes = existing?.notes || buildLeadNotes(lead);
+    const updatedNotes = upsertNoteTag(baseNotes, "Call", "Dialed");
+    const now = new Date().toISOString();
+
+    const record: CRMLead = {
+      ...(existing || scrapedToCRM(lead, searchQuery)),
+      business_name: lead.title,
+      city: effectiveLocation || existing?.city || "Local",
+      niche: nicheLabel,
+      contact: lead.whatsappPhone || lead.phone,
+      notes: updatedNotes,
+      last_updated: now,
+    };
+    handleUpdateCRMLead(lead.id, record, lead);
+    Promise.all([
+      syncLeadToSheet(record),
+      upsertSingleLeadToSupabase(record),
+    ]).then(([s, sb]) => {
+      if (s.ok || sb.ok) triggerSyncPulse();
+    });
   }
 
   async function handleSendWhatsApp(
     lead: ScrapedLead,
     mode: "desktop" | "web",
-    customMessage?: string
+    customMessage?: string,
+    explicitOfferLabel?: string
   ) {
+    const niche = getLeadNiche(lead);
+    const nicheLabel = getNicheMeta(niche).label;
+    const defaultOfferId = resolveDefaultOfferForNiche(niche, offerConfig);
+    const resolvedOfferLabel = explicitOfferLabel || SERVICE_PRESET_LABELS[defaultOfferId];
+    const resolvedTemplate = resolveOfferTemplate(defaultOfferId, niche, offerConfig);
+
+    const personalizedDemo = buildPersonalizedDemoUrl(
+      offerConfig.baseDemoUrl,
+      lead.title,
+      effectiveLocation,
+      nicheLabel
+    );
+
     const msg =
-      customMessage ?? renderPitchMessage(pitchTemplate, lead.title, effectiveLocation, lead);
+      customMessage ??
+      renderPitchMessage(
+        resolvedTemplate || pitchTemplate,
+        lead.title,
+        effectiveLocation,
+        lead,
+        personalizedDemo
+      );
     const url =
       mode === "desktop"
         ? buildWhatsAppDesktopUrl(lead.whatsappPhone, msg)
@@ -511,13 +748,14 @@ export default function LeadDashboardPage() {
     setOpenedIds((prev) => new Set([...prev, lead.id]));
     const existing = getCrmForLead(lead);
     const now = new Date().toISOString();
-    const addressNotes = existing?.notes || buildLeadNotes(lead);
+    const baseNotes = existing?.notes || buildLeadNotes(lead);
+    const addressNotes = upsertNoteTag(baseNotes, "Offer", resolvedOfferLabel);
 
     const record: CRMLead = {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       business_name: lead.title,
       city: effectiveLocation || existing?.city || "Local",
-      niche: lead.category || existing?.niche || "Business",
+      niche: nicheLabel,
       contact: lead.whatsappPhone || lead.phone,
       msg_sent: true,
       notes: addressNotes,
@@ -526,7 +764,12 @@ export default function LeadDashboardPage() {
     };
 
     handleUpdateCRMLead(lead.id, record, lead);
-    syncLeadToSheet(record).then((r) => r.ok && triggerSyncPulse());
+    Promise.all([
+      syncLeadToSheet(record),
+      upsertSingleLeadToSupabase(record),
+    ]).then(([s, sb]) => {
+      if (s.ok || sb.ok) triggerSyncPulse();
+    });
 
     if (mode === "desktop") {
       setTimeout(() => {
@@ -535,6 +778,50 @@ export default function LeadDashboardPage() {
     } else {
       window.open(url, "_blank", "noopener,noreferrer");
     }
+  }
+
+  function handleSendQuote(
+    lead: ScrapedLead,
+    quoteMessage: string,
+    total: number,
+    summary: string
+  ) {
+    const url = buildWhatsAppWebUrl(lead.whatsappPhone, quoteMessage);
+    setOpenedIds((prev) => new Set([...prev, lead.id]));
+
+    const existing = getCrmForLead(lead);
+    const niche = getLeadNiche(lead);
+    const nicheLabel = getNicheMeta(niche).label;
+    const now = new Date().toISOString();
+    const baseNotes = existing?.notes || buildLeadNotes(lead);
+    const updatedNotes = upsertNoteTag(
+      baseNotes,
+      "Quote",
+      `₹${total.toLocaleString("en-IN")} · ${summary}`
+    );
+
+    const record: CRMLead = {
+      ...(existing || scrapedToCRM(lead, searchQuery)),
+      business_name: lead.title,
+      city: effectiveLocation || existing?.city || "Local",
+      niche: nicheLabel,
+      contact: lead.whatsappPhone || lead.phone,
+      msg_sent: true,
+      demo_sent: true,
+      quote_amount: total,
+      notes: updatedNotes,
+      msg_sent_at: existing?.msg_sent_at || now,
+      last_updated: now,
+    };
+
+    handleUpdateCRMLead(lead.id, record, lead);
+    Promise.all([
+      syncLeadToSheet(record),
+      upsertSingleLeadToSupabase(record),
+    ]).then(([s, sb]) => {
+      if (s.ok || sb.ok) triggerSyncPulse();
+    });
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   async function handleRunScraper(e: React.FormEvent) {
@@ -562,22 +849,44 @@ export default function LeadDashboardPage() {
       const data = (await response.json()) as ScrapeResponseBody;
       if (!response.ok) throw new Error(data.error || `Scraper failed (${response.status})`);
 
-      setLeads(data.leads);
+      const { added, skippedCount } = deduplicateScrapedLeads(data.leads, leads, crmLeads);
+      setLeads((prev) => [...added, ...prev]);
       setScrapeStats({ totalRaw: data.totalRaw, filteredOut: data.filteredOut });
 
-      if (data.leads.length > 0) {
-        const freshCRM = data.leads.map((l) => scrapedToCRM(l, trimmedQuery));
-        setCrmLeads((prev) => {
-          const ids = new Set(prev.map((p) => p.id));
-          const contacts = new Set(prev.map((p) => p.contact));
-          const toAdd = freshCRM.filter((x) => !ids.has(x.id) && !contacts.has(x.contact));
-          if (toAdd.length > 0) {
-            appendLeadsToSheet(toAdd).then(() => triggerSyncPulse());
-            setSheetSyncStatus(`Appended ${toAdd.length} leads to Sheet`);
-            setTimeout(() => setSheetSyncStatus(null), 4000);
-            return [...toAdd, ...prev];
+      setScrapeToast(
+        skippedCount > 0
+          ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates`
+          : `Added ${added.length} new leads`
+      );
+      setTimeout(() => setScrapeToast(null), 5000);
+
+      if (added.length > 0) {
+        const overrideMap: Record<string, NicheCategory> = {};
+        const freshCRM = added.map((l) => {
+          const item = scrapedToCRM(l, trimmedQuery);
+          if (selectedScrapeNiche !== "all") {
+            overrideMap[l.id] = selectedScrapeNiche;
+            item.niche = getNicheMeta(selectedScrapeNiche).label;
           }
-          return prev;
+          return item;
+        });
+        if (selectedScrapeNiche !== "all") {
+          setLeadNicheOverrides((prev) => ({ ...prev, ...overrideMap }));
+          setNicheFilter(selectedScrapeNiche);
+        } else {
+          setNicheFilter("all");
+        }
+        setCrmLeads((prev) => [...freshCRM, ...prev]);
+        Promise.all([
+          appendLeadsToSheet(freshCRM),
+          upsertLeadsToSupabase(freshCRM),
+        ]).then(([, sbRes]) => {
+          triggerSyncPulse();
+          const label = isSupabaseConfigured
+            ? `Synced ${sbRes.inserted} to Supabase${sbRes.skipped ? ` (${sbRes.skipped} dupes)` : ""} + Sheet`
+            : `Appended ${freshCRM.length} leads to Sheet`;
+          setSheetSyncStatus(label);
+          setTimeout(() => setSheetSyncStatus(null), 4000);
         });
       }
 
@@ -591,7 +900,6 @@ export default function LeadDashboardPage() {
         });
       }
 
-      setOpenedIds(new Set());
       setTableFilter("");
       setRecentSearches((prev) =>
         [trimmedQuery, ...prev.filter((q) => q.toLowerCase() !== trimmedQuery.toLowerCase())].slice(0, 6)
@@ -609,22 +917,37 @@ export default function LeadDashboardPage() {
     setIsSyncingSheet(true);
     setSheetSyncStatus(null);
     try {
-      const res = await fetch("/api/leads");
-      if (!res.ok) throw new Error("Could not reach Google Sheet endpoint");
-      const data = await res.json();
-      if (data?.leads && Array.isArray(data.leads)) {
+      const [sheetResp, sbLeads] = await Promise.all([
+        fetch("/api/leads")
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        isSupabaseConfigured ? fetchLeadsFromSupabase().catch(() => null) : Promise.resolve(null),
+      ]);
+
+      const sheetList: CRMLead[] = Array.isArray(sheetResp?.leads) ? sheetResp.leads : [];
+      const sbList: CRMLead[] = Array.isArray(sbLeads) ? sbLeads : [];
+      if (sheetList.length === 0 && sbList.length === 0 && !isSupabaseConfigured && !sheetResp) {
+        throw new Error("Could not reach sync endpoints");
+      }
+
+      const combined = [...sheetList, ...sbList];
+      if (combined.length > 0) {
         setCrmLeads((prev) => {
           const map = new Map<string, CRMLead>();
           prev.forEach((l) => map.set(l.id || l.contact, l));
-          (data.leads as CRMLead[]).forEach((l) => {
+          combined.forEach((l) => {
             const k = l.id || l.contact;
             map.set(k, { ...(map.get(k) || {}), ...l });
           });
           return Array.from(map.values());
         });
-        triggerSyncPulse();
-        setSheetSyncStatus(`Synced ${data.leads.length} leads`);
       }
+      triggerSyncPulse();
+      setSheetSyncStatus(
+        isSupabaseConfigured
+          ? `Synced ${sbList.length} Supabase · ${sheetList.length} Sheet`
+          : `Synced ${sheetList.length} leads`
+      );
     } catch (err) {
       setSheetSyncStatus(err instanceof Error ? err.message : "Sync failed");
     } finally {
@@ -726,410 +1049,524 @@ export default function LeadDashboardPage() {
       )
     : "";
 
-  // Smooth Bezier curve coordinates driven by real outreach rate
-  const curveEndY = useMemo(
-    () => Math.round(68 - Math.min(44, bentoMetrics.timeframeRate * 0.44)),
-    [bentoMetrics.timeframeRate]
+  const totalBatches = Math.max(1, Math.ceil(leads.length / Math.max(1, batchSize)));
+  const activeBatchNum = Math.min(
+    totalBatches,
+    Math.floor(openedIds.size / Math.max(1, batchSize)) + 1
   );
+  const pendingCount = Math.max(0, leads.length - bentoMetrics.msgSent);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#18191C] p-2 sm:p-4 flex flex-col lg:flex-row gap-2 sm:gap-3">
-      {/* LEFT OBSIDIAN NAVIGATION RAIL (72px wide on desktop, compact top bar on mobile) */}
-      <aside className="flex w-full shrink-0 items-center justify-between px-2 py-1.5 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:w-[72px] lg:flex-col lg:px-0 lg:pt-4 lg:pb-10">
-        {/* Top Warm Cream Brand Mark */}
-        <button
-          type="button"
-          onClick={() => setNavView("overview")}
-          className="flex h-10 w-10 lg:h-11 lg:w-11 items-center justify-center rounded-2xl bg-[#F7F3E8] text-[#18191C] shadow-sm transition hover:scale-105"
-          title="LeadFlow Overview"
-        >
-          <Sparkles className="h-4 w-4 lg:h-5 lg:w-5" />
-        </button>
-
-        {/* Center View Switcher Icons */}
-        <nav className="flex items-center gap-1.5 lg:flex-col lg:gap-3" aria-label="Workspace navigation">
-          {[
-            { id: "overview" as const, label: "Overview & Scraper", icon: LayoutGrid },
-            { id: "pipeline" as const, label: "Pipeline List", icon: ListChecks },
-            { id: "settings" as const, label: "Exports & Settings", icon: SlidersHorizontal },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = navView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setNavView(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                className={`relative flex h-10 w-10 lg:h-11 lg:w-11 cursor-pointer items-center justify-center rounded-2xl transition-all ${
-                  active
-                    ? "bg-white/15 text-white shadow-inner"
-                    : "text-zinc-500 hover:bg-white/5 hover:text-zinc-200"
-                }`}
-              >
-                {active && (
-                  <span className="hidden lg:block absolute -left-3.5 h-5 w-1 rounded-r-full bg-[#F7F3E8]" />
-                )}
-                <Icon className="h-4 w-4 lg:h-5 lg:w-5" />
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Bottom Sync & Key Pool Indicators */}
-        <div className="flex items-center gap-2 lg:flex-col lg:gap-3">
-          <button
-            type="button"
-            onClick={() => setIsKeyModalOpen(true)}
-            title="Apify Key Pool"
-            aria-label="Apify Key Pool"
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-2xl text-zinc-400 transition hover:bg-white/10 hover:text-white"
-          >
-            <Key className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleManualSheetSync}
-            title="Google Sheets Live Sync"
-            aria-label="Sync Google Sheets"
-            className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-2xl bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
-          >
-            <RefreshCw className={`h-4 w-4 ${isSyncingSheet ? "animate-spin text-[#B8D4F8]" : ""}`} />
-            <span
-              className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
-                syncPulse ? "animate-ping bg-emerald-400" : "bg-emerald-400"
-              }`}
-            />
-          </button>
-        </div>
-      </aside>
-
-      {/* MAIN BRIGHT WHITE ROUNDED CANVAS */}
-      <main className="flex min-w-0 flex-1 flex-col gap-5 rounded-[22px] bg-white p-4 text-[#18191C] shadow-2xl sm:gap-6 sm:rounded-[28px] sm:p-7 lg:p-8">
-        {/* TOP HEADER BAR */}
-        <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-xl font-extrabold tracking-tight text-[#18191C] sm:text-[26px]">
-              {navView === "overview"
-                ? "Overview"
-                : navView === "pipeline"
-                ? "Pipeline List"
-                : "Exports & Settings"}
-            </h1>
-            <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
-              {searchQuery
-                ? `${effectiveLocation ? `${effectiveLocation} · ` : ""}${searchQuery} · `
-                : "Local Lead Generation & Outreach · "}
-              {leads.length} active scraped · {crmLeads.length} in Sheet
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Expandable Search (⌘K) */}
-            {showSearchInput ? (
-              <div className="relative flex w-full items-center sm:w-auto">
-                <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={navView === "pipeline" ? crmSearch : tableFilter}
-                  onChange={(e) =>
-                    navView === "pipeline"
-                      ? setCrmSearch(e.target.value)
-                      : setTableFilter(e.target.value)
-                  }
-                  onBlur={() => {
-                    if (!(navView === "pipeline" ? crmSearch : tableFilter)) {
-                      setShowSearchInput(false);
-                    }
-                  }}
-                  placeholder="Search leads (⌘K)..."
-                  className="w-full rounded-full bg-[#F4F5F7] py-2 pr-3 pl-8 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none ring-1 ring-[#18191C]/15 sm:w-56"
-                />
-              </div>
-            ) : (
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-2 sm:p-4 lg:p-6">
+      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1460px] flex-col overflow-hidden rounded-[22px] bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:rounded-[30px] lg:flex-row">
+        {/* LEFT SOFT STONE NAVIGATION RAIL */}
+        <aside className="flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2] bg-[#F7F8F9] lg:w-[224px] lg:border-r lg:border-b-0">
+          <div>
+            {/* Brand Header + Mobile Quick Scrape */}
+            <div className="flex items-center justify-between px-5 pt-5 pb-3 lg:flex-col lg:items-center lg:pt-7 lg:pb-6">
               <button
                 type="button"
                 onClick={() => {
-                  setShowSearchInput(true);
-                  setTimeout(() => searchInputRef.current?.focus(), 40);
+                  setNavView("overview");
+                  setOverviewFilter("all");
                 }}
-                title="Search leads (⌘K)"
-                className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#F4F5F7] px-3.5 text-xs font-semibold text-[#18191C] transition hover:bg-[#E8EAEE]"
+                className="flex cursor-pointer items-center gap-2.5 lg:flex-col lg:gap-1.5"
+                title="LeadFlow Studio"
               >
-                <Search className="h-4 w-4" />
-                <span className="hidden sm:inline font-mono text-[10px] text-slate-500">⌘K</span>
+                <span className="flex items-center -space-x-1.5" aria-hidden="true">
+                  <span className="h-5 w-5 rounded-full bg-[#F5C954]" />
+                  <span className="h-5 w-5 rounded-full bg-[#1D1E22]" />
+                </span>
+                <span className="text-base font-extrabold tracking-tight text-[#1D1E22]">
+                  LeadFlow
+                </span>
               </button>
-            )}
 
-            {/* Google Sheets Live Sync Badge */}
-            <button
-              type="button"
-              onClick={handleManualSheetSync}
-              disabled={isSyncingSheet}
-              className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-full px-3.5 text-xs font-semibold transition ${
-                syncPulse
-                  ? "bg-[#E9F7EF] text-emerald-900 ring-2 ring-emerald-400/50"
-                  : "bg-[#F4F5F7] text-[#18191C] hover:bg-[#E8EAEE]"
-              }`}
-              title="Click to sync with Google Sheet"
+              <button
+                type="button"
+                onClick={() => setIsScrapeModalOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 py-2 text-xs font-semibold text-white lg:hidden"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Scrape
+              </button>
+            </div>
+
+            {/* Navigation Items (Flush-Left Active Indicator + Subtle Pill) */}
+            <nav
+              className="flex items-center gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-col lg:items-stretch lg:gap-1.5 lg:px-0 lg:py-2"
+              aria-label="Workspace navigation"
             >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isSyncingSheet || syncPulse ? "animate-pulse bg-emerald-500" : "bg-emerald-500"
-                }`}
-              />
-              <span className="hidden sm:inline">
-                {sheetSyncStatus || (isSyncingSheet ? "Syncing..." : "Sheet Live")}
-              </span>
-            </button>
+              {[
+                {
+                  id: "overview" as const,
+                  label: "Overview",
+                  icon: Home,
+                  active: navView === "overview" && overviewFilter !== "followup_due",
+                  onClick: () => {
+                    setNavView("overview");
+                    if (overviewFilter === "followup_due") setOverviewFilter("all");
+                  },
+                },
+                {
+                  id: "pipeline" as const,
+                  label: "Pipeline List",
+                  icon: ListChecks,
+                  active: navView === "pipeline",
+                  onClick: () => setNavView("pipeline"),
+                },
+                {
+                  id: "followup" as const,
+                  label: "Follow-ups",
+                  icon: Clock,
+                  badge: followUpDueCount > 0 ? followUpDueCount : undefined,
+                  active: navView === "overview" && overviewFilter === "followup_due",
+                  onClick: () => {
+                    setNavView("overview");
+                    setOverviewFilter("followup_due");
+                  },
+                },
+                {
+                  id: "analytics" as const,
+                  label: "Analytics",
+                  icon: BarChart3,
+                  active: navView === "analytics",
+                  onClick: () => setNavView("analytics"),
+                },
+                {
+                  id: "offers" as const,
+                  label: "Offer Presets",
+                  icon: Layers,
+                  active: isOfferDrawerOpen,
+                  onClick: () => setIsOfferDrawerOpen(true),
+                },
+                {
+                  id: "settings" as const,
+                  label: "Exports & Sync",
+                  icon: SlidersHorizontal,
+                  active: navView === "settings",
+                  onClick: () => setNavView("settings"),
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    className={`relative flex shrink-0 cursor-pointer items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[13px] transition-all lg:mx-3 lg:px-4 ${
+                      item.active
+                        ? "bg-[#ECEEF1] font-bold text-[#1D1E22]"
+                        : "font-medium text-slate-500 hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
+                    }`}
+                  >
+                    {item.active && (
+                      <span
+                        aria-hidden="true"
+                        className="hidden lg:block absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
+                      />
+                    )}
+                    <span className="flex items-center gap-3">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {typeof item.badge === "number" && (
+                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1D1E22] px-1.5 font-mono text-[10px] font-bold tabular-nums text-white">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-            {/* Quick Scrape Trigger */}
+          {/* Bottom Scraper Card (Inspired by Mindease Promo Card) */}
+          <div className="hidden lg:flex flex-col items-center px-5 pb-7 pt-4 text-center">
+            <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#CEDCEB]/55 text-[#1D1E22]">
+              <Compass className="h-6 w-6 text-[#3B5B7E]" />
+            </div>
+            <p className="text-sm font-bold text-[#1D1E22]">Apify Scraper</p>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-400 tabular-nums">
+              {activeKeyInfo?.total ?? 1} active key{(activeKeyInfo?.total ?? 1) === 1 ? "" : "s"}
+            </p>
             <button
               type="button"
               onClick={() => setIsScrapeModalOpen(true)}
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#18191C] px-4 text-xs font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.98]"
+              className="mt-3.5 w-full cursor-pointer rounded-full bg-[#222428] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Quick Scrape</span>
-            </button>
-
-            {/* Key Pool Avatar Pill */}
-            <button
-              type="button"
-              onClick={() => setIsKeyModalOpen(true)}
-              className="hidden md:inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-[#F4F5F7] pr-3.5 pl-1.5 text-xs font-semibold text-[#18191C] transition hover:bg-[#E8EAEE]"
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#18191C] text-[#F7F3E8]">
-                <Key className="h-3.5 w-3.5" />
-              </span>
-              <span className="tabular-nums">{activeKeyInfo?.total ?? 1} Keys</span>
+              Quick Scrape
             </button>
           </div>
-        </header>
+        </aside>
 
-        {/* Automatic Key Rotation Notice */}
-        {activeKeyInfo?.keyRotated && (
-          <div className="flex items-center gap-2 rounded-2xl bg-[#FAF4E6] px-4 py-2.5 text-xs font-medium text-[#78350F]">
-            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
-            <span>{activeKeyInfo.rotationMessage}</span>
-          </div>
-        )}
+        {/* CENTER MAIN WHITE WORKSPACE */}
+        <main className="flex min-w-0 flex-1 flex-col gap-5 bg-white p-4 sm:gap-6 sm:p-6 lg:p-8">
+          {/* TOP HEADER BAR */}
+          <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-[#1D1E22] sm:text-[26px]">
+                {navView === "overview"
+                  ? "Welcome back, LeadFlow!"
+                  : navView === "pipeline"
+                  ? "Pipeline List"
+                  : navView === "analytics"
+                  ? "Analytics & Win Rates"
+                  : "Exports & Settings"}
+              </h1>
+              <p className="mt-0.5 truncate text-xs font-medium text-slate-400">
+                {searchQuery
+                  ? `${effectiveLocation ? `${effectiveLocation} · ` : ""}${searchQuery} · ${leads.length} scraped · ${crmLeads.length} synced`
+                  : "Easily manage your scraped leads, WhatsApp outreach, and pipeline progress"}
+              </p>
+            </div>
 
-        {/* VIEW 1: OVERVIEW (BENTO CARDS + BORDERLESS LEADS + OBSIDIAN BATCH CARD) */}
-        {navView === "overview" && (
-          <div ref={bentoGridRef} className="space-y-6">
-            {/* TOP BENTO ROW */}
-            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-              {/* Left Wide Ice-Blue Card */}
-              <div className="xl:col-span-5 flex flex-col">
-                <h2 className="mb-2.5 text-sm font-bold tracking-tight text-[#18191C]">
-                  Outreach Activity
-                </h2>
-                <div className="bento-card relative flex flex-1 flex-col justify-between rounded-3xl border border-[#DCE8FA] bg-[#EFF6FF] p-5 sm:p-6 transition-shadow hover:shadow-md">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono text-3xl font-extrabold tracking-tight tabular-nums text-[#18191C]">
-                        {bentoMetrics.timeframeSent} / {bentoMetrics.timeframeDenom}
-                        <span className="ml-2 text-base font-semibold text-slate-500">Sent</span>
-                      </div>
-                      <p className="mt-1 text-xs font-medium text-slate-500">
-                        WhatsApp outreach progress ({timeframe.toLowerCase()})
-                      </p>
-                    </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Expandable Search (⌘K) */}
+              {showSearchInput ? (
+                <div className="relative flex w-full items-center sm:w-auto">
+                  <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={navView === "pipeline" ? crmSearch : tableFilter}
+                    onChange={(e) =>
+                      navView === "pipeline"
+                        ? setCrmSearch(e.target.value)
+                        : setTableFilter(e.target.value)
+                    }
+                    onBlur={() => {
+                      if (!(navView === "pipeline" ? crmSearch : tableFilter)) {
+                        setShowSearchInput(false);
+                      }
+                    }}
+                    placeholder="Search leads (⌘K)..."
+                    className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none ring-1 ring-[#1D1E22]/15 sm:w-52"
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSearchInput(true);
+                    setTimeout(() => searchInputRef.current?.focus(), 40);
+                  }}
+                  title="Search leads (⌘K)"
+                  aria-label="Search leads"
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#F3F4F6] text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+                >
+                  <Search className="h-4 w-4" />
+                </button>
+              )}
+
+              {/* Key Pool Circular Button */}
+              <button
+                type="button"
+                onClick={() => setIsKeyModalOpen(true)}
+                title={`Apify Key Pool (${activeKeyInfo?.total ?? 1} keys)`}
+                aria-label="Manage Apify Keys"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#F3F4F6] text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+              >
+                <Key className="h-4 w-4" />
+              </button>
+
+              {/* Help / Android Contacts Guide Circle */}
+              <button
+                type="button"
+                onClick={() => setShowAndroidGuide(true)}
+                title="Android / iOS .vcf Contact Guide"
+                aria-label="Contact import guide"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#F3F4F6] text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+
+              {/* Sync Bell Indicator */}
+              <button
+                type="button"
+                onClick={handleManualSheetSync}
+                disabled={isSyncingSheet}
+                title={
+                  sheetSyncStatus ||
+                  (isSupabaseConfigured ? "Sync Supabase + Google Sheets" : "Sync Google Sheets")
+                }
+                aria-label="Manual sync"
+                className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition ${
+                  syncPulse ? "bg-[#E9F7EF] text-emerald-700" : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
+                }`}
+              >
+                <Bell className={`h-4 w-4 ${isSyncingSheet ? "animate-pulse" : ""}`} />
+                <span
+                  className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
+                    isSyncingSheet || syncPulse ? "animate-ping bg-emerald-500" : "bg-emerald-500"
+                  }`}
+                />
+              </button>
+            </div>
+          </header>
+
+          {/* Automatic Key Rotation Notice */}
+          {activeKeyInfo?.keyRotated && (
+            <div className="flex items-center gap-2 rounded-2xl bg-[#F7D774]/35 px-4 py-2.5 text-xs font-medium text-[#543F06]">
+              <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span>{activeKeyInfo.rotationMessage}</span>
+            </div>
+          )}
+
+          {/* Duplicate Blocker / Scrape Summary Toast */}
+          {scrapeToast && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#E9F7EF] px-4 py-2.5 text-xs font-bold text-[#14532D]">
+              <span>{scrapeToast}</span>
+              <button
+                type="button"
+                onClick={() => setScrapeToast(null)}
+                className="cursor-pointer rounded-full px-2 py-0.5 text-[11px] hover:bg-white/60"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* VIEW 1: OVERVIEW (3 PASTEL METRICS + MIDDLE SPLIT + BORDERLESS REQUEST TABLE) */}
+          {navView === "overview" && (
+            <div ref={bentoGridRef} className="space-y-6">
+              {/* TOP 3 EQUAL PASTEL STAT CARDS */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {/* Butter Amber Card */}
+                <button
+                  type="button"
+                  onClick={() => setOverviewFilter(overviewFilter === "pending" ? "all" : "pending")}
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#F7D774] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                    overviewFilter === "pending" ? "ring-2 ring-[#1D1E22]" : ""
+                  }`}
+                >
+                  <span className="text-xs font-medium text-[#3B3010]">Unsent queue</span>
+                  <div className="mt-4 flex items-end justify-between">
+                    <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                      {pendingCount}
+                    </span>
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105">
+                      <Wallet className="h-4 w-4" />
+                    </span>
                   </div>
+                </button>
 
-                  {/* Smooth Bezier Sparkline Curve + Floating Tooltip Badge */}
-                  <div className="relative my-4 h-24 w-full">
-                    <svg
-                      viewBox="0 0 280 96"
-                      className="h-full w-full overflow-visible"
-                      preserveAspectRatio="none"
-                    >
-                      <defs>
-                        <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.24" />
-                          <stop offset="100%" stopColor="#60A5FA" stopOpacity="0.01" />
-                        </linearGradient>
-                      </defs>
-                      <line
-                        x1="0"
-                        y1="72"
-                        x2="280"
-                        y2="72"
-                        stroke="#DBEAFE"
-                        strokeDasharray="4 4"
-                        strokeWidth="1"
-                      />
-                      <path
-                        d={`M 0,74 C 45,70 72,56 112,60 C 150,64 180,44 218,${curveEndY} C 242,${Math.max(18, curveEndY - 6)} 262,${curveEndY + 2} 280,${curveEndY + 4} L 280,96 L 0,96 Z`}
-                        fill="url(#sparkFill)"
-                      />
-                      <path
-                        d={`M 0,74 C 45,70 72,56 112,60 C 150,64 180,44 218,${curveEndY} C 242,${Math.max(18, curveEndY - 6)} 262,${curveEndY + 2} 280,${curveEndY + 4}`}
-                        fill="none"
-                        stroke="#60A5FA"
-                        strokeWidth="2.5"
-                        vectorEffect="non-scaling-stroke"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-
-                    {/* Focal Dot + Floating Obsidian Tooltip Pill */}
-                    <div
-                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-                      style={{ left: "78%", top: `${(curveEndY / 96) * 100}%` }}
-                    >
-                      <span className="mb-2 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#18191C] px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-white shadow-md">
-                        <TrendingUp className="h-3 w-3 text-[#B8D4F8]" />
-                        {bentoMetrics.timeframeRate}% Sent
-                      </span>
-                      <span className="h-3 w-3 rounded-full border-2 border-white bg-[#3B82F6] shadow-sm" />
-                    </div>
+                {/* Powder Blue Card */}
+                <button
+                  type="button"
+                  onClick={() => setOverviewFilter(overviewFilter === "msg_sent" ? "all" : "msg_sent")}
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#CEDCEB] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                    overviewFilter === "msg_sent" ? "ring-2 ring-[#1D1E22]" : ""
+                  }`}
+                >
+                  <span className="text-xs font-medium text-[#2A3746]">
+                    Sent ({timeframe.toLowerCase()})
+                  </span>
+                  <div className="mt-4 flex items-end justify-between">
+                    <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                      {bentoMetrics.timeframeSent}
+                    </span>
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105">
+                      <Send className="h-4 w-4" />
+                    </span>
                   </div>
+                </button>
 
-                  {/* Timeframe Filter Pills */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1">
+                {/* Soft Lavender Card */}
+                <button
+                  type="button"
+                  onClick={() => setOverviewFilter(overviewFilter === "replied" ? "all" : "replied")}
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#E2D8EB] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                    overviewFilter === "replied" ? "ring-2 ring-[#1D1E22]" : ""
+                  }`}
+                >
+                  <span className="text-xs font-medium text-[#392D47]">Replied &amp; active</span>
+                  <div className="mt-4 flex items-end justify-between">
+                    <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                      {bentoMetrics.replied}
+                    </span>
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105">
+                      <MessageSquare className="h-4 w-4" />
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              {/* MIDDLE TWO-COLUMN ROW: PRIORITY OUTREACH STACK + MY PIPELINE CARD */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                {/* Left: Priority Outreach (Stacked Cards) */}
+                <div className="lg:col-span-7 flex flex-col">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold tracking-tight text-[#1D1E22]">
+                      Priority Outreach
+                    </h2>
+                    <div className="flex items-center gap-1 rounded-full bg-[#F3F4F6] p-0.5">
                       {(["TODAY", "7D", "ALL"] as const).map((tf) => (
                         <button
                           key={tf}
                           type="button"
                           onClick={() => setTimeframe(tf)}
-                          className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold tracking-wide transition ${
+                          className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
                             timeframe === tf
-                              ? "bg-[#18191C] text-white shadow-xs"
-                              : "text-slate-500 hover:bg-white/75 hover:text-[#18191C]"
+                              ? "bg-[#1D1E22] text-white"
+                              : "text-slate-500 hover:text-[#1D1E22]"
                           }`}
                         >
                           {tf}
                         </button>
                       ))}
                     </div>
-                    <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-400">
-                      {bentoMetrics.total} total
-                    </span>
+                  </div>
+
+                  {priorityLeads.length === 0 ? (
+                    <div className="bento-card flex flex-1 flex-col justify-between rounded-[20px] border border-[#E6E8EC] bg-[#FAFBFB] p-5">
+                      <div>
+                        <p className="text-sm font-bold text-[#1D1E22]">
+                          Ready to scrape local businesses
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Search any niche &amp; city to pull Google Maps numbers directly here.
+                        </p>
+                      </div>
+                      <form onSubmit={handleRunScraper} className="mt-4 flex flex-col gap-2 sm:flex-row">
+                        <div className="relative flex-1">
+                          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search any business category and city..."
+                            className="w-full rounded-full border border-[#E5E7EB] bg-white py-2 pr-3 pl-9 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22]"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={isScraping || !searchQuery.trim()}
+                          className="cursor-pointer rounded-full bg-[#1D1E22] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F3137] disabled:opacity-45"
+                        >
+                          {isScraping ? "Scraping..." : "Scrape Now"}
+                        </button>
+                      </form>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {priorityLeads.map((lead) => {
+                        const crm = getCrmForLead(lead);
+                        const due = isFollowUpDue(crm, nowMs);
+                        const opp = computeOpportunity(lead);
+                        const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
+                        const subtitle = due
+                          ? "48h follow-up ready — send custom preview link"
+                          : opp.needsReviewQr
+                          ? "Low Google reviews — pitch Smart Review QR"
+                          : opp.needsDigitalHub
+                          ? "No website listed — pitch Digital Menu / Hub"
+                          : `${lead.phone} · ${getNicheMeta(getLeadNiche(lead)).shortLabel}`;
+
+                        return (
+                          <button
+                            key={lead.id}
+                            type="button"
+                            onClick={() => setSelectedLead(lead)}
+                            className="bento-card flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] px-4 py-3 text-left transition hover:border-[#D5D8DF] hover:bg-white hover:shadow-xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E2D8EB] font-mono text-xs font-bold text-[#1D1E22]">
+                                {monogram}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-[#1D1E22]">
+                                  {lead.title}
+                                </p>
+                                <p className="truncate text-xs text-slate-500">{subtitle}</p>
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                                due
+                                  ? "bg-[#F7D774] text-[#1D1E22]"
+                                  : "bg-white text-slate-500 ring-1 ring-[#E5E7EB]"
+                              }`}
+                            >
+                              {due ? "48h Due" : lead.rating ? `${lead.rating.toFixed(1)}★` : "Open"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: My Pipeline Card (Matching My Clients) */}
+                <div className="lg:col-span-5 flex flex-col">
+                  <div className="bento-card flex flex-1 flex-col justify-between rounded-[22px] border border-[#E6E8EC] bg-white p-5">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[#1D1E22]">My pipeline</span>
+                        <button
+                          type="button"
+                          onClick={() => setNavView("pipeline")}
+                          className="cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
+                        >
+                          View all
+                        </button>
+                      </div>
+
+                      <div className="mt-4 font-mono text-[32px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                        {crmLeads.length || leads.length}
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-2">
+                        <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#E2D8EB] px-1.5 font-mono text-[11px] font-bold tabular-nums text-[#1D1E22]">
+                          {bentoMetrics.demoOrDelivered}
+                        </span>
+                        <span className="text-xs font-medium text-slate-500">
+                          demos &amp; delivered deals
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-between pt-2">
+                      <div className="flex items-center -space-x-2">
+                        {(leads.length > 0 ? leads.slice(0, 3) : crmLeads.slice(0, 3)).map(
+                          (item, idx) => {
+                            const title =
+                              "title" in item ? item.title : item.business_name;
+                            const bgColors = ["bg-[#F7D774]", "bg-[#CEDCEB]", "bg-[#E2D8EB]"];
+                            return (
+                              <span
+                                key={item.id}
+                                className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-white font-mono text-[11px] font-bold text-[#1D1E22] ${
+                                  bgColors[idx % bgColors.length]
+                                }`}
+                              >
+                                {title.trim().slice(0, 2).toUpperCase()}
+                              </span>
+                            );
+                          }
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setNavView("analytics")}
+                        className="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-full bg-[#1D1E22] px-2.5 font-mono text-[11px] font-bold tabular-nums text-white transition hover:bg-[#2F3137]"
+                        title="Open revenue & city analytics"
+                      >
+                        {analytics.totalRevenueWon > 0
+                          ? `₹${Math.round(analytics.totalRevenueWon / 1000)}k`
+                          : `+${Math.max(0, (crmLeads.length || leads.length) - 3)}`}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Right 3 Pastel Stat Cards */}
-              <div className="xl:col-span-7 flex flex-col">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <h2 className="text-sm font-bold tracking-tight text-[#18191C]">
-                    Your Pipeline
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setNavView("pipeline")}
-                    className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#18191C]"
-                  >
-                    Full matrix →
-                  </button>
-                </div>
-
-                <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-                  {/* Soft Lavender Card */}
-                  <button
-                    type="button"
-                    onClick={() => setOverviewFilter(overviewFilter === "msg_sent" ? "all" : "msg_sent")}
-                    className={`bento-card group flex cursor-pointer flex-col justify-between rounded-3xl border bg-[#F1EEFC] p-4 sm:p-5 text-left transition-all hover:scale-[1.015] hover:shadow-md ${
-                      overviewFilter === "msg_sent" ? "border-[#3B2E7E]/40 ring-2 ring-[#3B2E7E]/15" : "border-[#E3DDFB]"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-2xl font-extrabold tabular-nums text-[#18191C]">
-                          {bentoMetrics.msgSent}
-                        </span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#3B2E7E]/40" />
-                      </div>
-                      <p className="mt-1 text-xs font-bold text-[#18191C]/80">Messages Sent</p>
-                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 tabular-nums">
-                        of {bentoMetrics.total} leads
-                      </p>
-                    </div>
-                    <div className="mt-4 sm:mt-5 flex items-center justify-between">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#18191C] text-white transition-transform group-hover:scale-105">
-                        <Send className="h-4 w-4" />
-                      </span>
-                      <span className="rounded-full bg-white/85 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#3B2E7E]">
-                        +{bentoMetrics.msgRate}%
-                      </span>
-                    </div>
-                  </button>
-
-                  {/* Soft Mint Card */}
-                  <button
-                    type="button"
-                    onClick={() => setOverviewFilter(overviewFilter === "replied" ? "all" : "replied")}
-                    className={`bento-card group flex cursor-pointer flex-col justify-between rounded-3xl border bg-[#E9F7EF] p-4 sm:p-5 text-left transition-all hover:scale-[1.015] hover:shadow-md ${
-                      overviewFilter === "replied" ? "border-[#14532D]/40 ring-2 ring-[#14532D]/15" : "border-[#D3EFE0]"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-2xl font-extrabold tabular-nums text-[#18191C]">
-                          {bentoMetrics.replied}
-                        </span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#14532D]/40" />
-                      </div>
-                      <p className="mt-1 text-xs font-bold text-[#18191C]/80">Replied / Active</p>
-                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 tabular-nums">
-                        {bentoMetrics.msgSent} contacted
-                      </p>
-                    </div>
-                    <div className="mt-4 sm:mt-5 flex items-center justify-between">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#18191C] text-white transition-transform group-hover:scale-105">
-                        <MessageSquare className="h-4 w-4" />
-                      </span>
-                      <span className="rounded-full bg-white/85 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#14532D]">
-                        +{bentoMetrics.replyRate}%
-                      </span>
-                    </div>
-                  </button>
-
-                  {/* Soft Warm Cream Card */}
-                  <button
-                    type="button"
-                    onClick={() => setOverviewFilter(overviewFilter === "delivered" ? "all" : "delivered")}
-                    className={`bento-card group col-span-2 sm:col-span-1 flex cursor-pointer flex-col justify-between rounded-3xl border bg-[#FAF4E6] p-4 sm:p-5 text-left transition-all hover:scale-[1.015] hover:shadow-md ${
-                      overviewFilter === "delivered" ? "border-[#78350F]/40 ring-2 ring-[#78350F]/15" : "border-[#F2E6CA]"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-2xl font-extrabold tabular-nums text-[#18191C]">
-                          {bentoMetrics.demoOrDelivered}
-                        </span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#78350F]/40" />
-                      </div>
-                      <p className="mt-1 text-xs font-bold text-[#18191C]/80">Demos &amp; Delivered</p>
-                      <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-                        Active deals
-                      </p>
-                    </div>
-                    <div className="mt-5 flex items-center justify-between">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#18191C] text-white transition-transform group-hover:scale-105">
-                        <CheckCircle2 className="h-4 w-4" />
-                      </span>
-                      <span className="rounded-full bg-white/85 px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#78350F]">
-                        +{bentoMetrics.convRate}%
-                      </span>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* BOTTOM SPLIT SECTION: CLEAN LEAD ROWS + DARK OBSIDIAN BATCH CARD */}
-            <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
-              {/* Left / Main Section: Borderless Lead Rows */}
-              <section className="xl:col-span-8 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* BOTTOM SECTION: SCRAPED LEADS TABLE (SESSION REQUESTS STYLE) */}
+              <section className="space-y-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-baseline gap-2.5">
-                    <h2 className="text-base font-bold tracking-tight text-[#18191C]">
+                    <h2 className="text-base font-bold tracking-tight text-[#1D1E22]">
                       Scraped Leads
                     </h2>
                     <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
@@ -1137,12 +1574,56 @@ export default function LeadDashboardPage() {
                     </span>
                   </div>
 
-                  {/* Clean Pill Filter Strip */}
+                  <button
+                    type="button"
+                    onClick={() => setSortByOpportunity((v) => !v)}
+                    className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      sortByOpportunity
+                        ? "bg-[#CEDCEB] text-[#1D1E22]"
+                        : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                    }`}
+                    title="Prioritize businesses needing Review QR or Digital Menu / Hub"
+                  >
+                    Sort by Opportunity
+                  </button>
+                </div>
+
+                {/* Business Niche + Pipeline Filters */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setNicheFilter("all")}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        nicheFilter === "all"
+                          ? "bg-[#1D1E22] text-white"
+                          : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE]"
+                      }`}
+                    >
+                      All Leads ({nicheCounts.all})
+                    </button>
+                    {NICHE_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setNicheFilter(nicheFilter === cat.id ? "all" : cat.id)}
+                        className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                          nicheFilter === cat.id
+                            ? "border-[#1D1E22] bg-[#1D1E22] text-white"
+                            : `${cat.badgeClass} opacity-90 hover:opacity-100`
+                        }`}
+                      >
+                        {cat.label} ({nicheCounts[cat.id]})
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1">
                     {[
                       { id: "all" as const, label: "All" },
                       { id: "pending" as const, label: "Pending" },
                       { id: "msg_sent" as const, label: "Msg Sent" },
+                      { id: "followup_due" as const, label: `48h Due (${followUpDueCount})` },
                       { id: "replied" as const, label: "Replied" },
                       { id: "starred" as const, label: "Starred" },
                     ].map((tab) => (
@@ -1150,10 +1631,12 @@ export default function LeadDashboardPage() {
                         key={tab.id}
                         type="button"
                         onClick={() => setOverviewFilter(tab.id)}
-                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                           overviewFilter === tab.id
-                            ? "bg-[#18191C] text-white"
-                            : "bg-[#F4F5F7] text-slate-600 hover:bg-[#E8EAEE] hover:text-[#18191C]"
+                            ? "bg-[#1D1E22] text-white"
+                            : tab.id === "followup_due" && followUpDueCount > 0
+                            ? "bg-[#F7D774]/60 text-[#3B3010] hover:bg-[#F7D774]"
+                            : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE]"
                         }`}
                       >
                         {tab.label}
@@ -1165,389 +1648,224 @@ export default function LeadDashboardPage() {
                 {/* Leads Content */}
                 {isScraping ? (
                   <div className="space-y-2.5 pt-1">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <div key={i} className="flex items-center justify-between rounded-2xl bg-[#F8F9FB] p-4 animate-pulse">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between rounded-2xl bg-[#F7F8F9] p-4 animate-pulse"
+                      >
                         <div className="flex items-center gap-3">
-                          <div className="h-10 w-10 rounded-full bg-slate-200" />
+                          <div className="h-9 w-9 rounded-full bg-slate-200" />
                           <div className="space-y-1.5">
                             <div className="h-3.5 w-40 rounded bg-slate-200" />
                             <div className="h-3 w-28 rounded bg-slate-200" />
                           </div>
                         </div>
-                        <div className="h-8 w-24 rounded-full bg-slate-200" />
+                        <div className="h-7 w-24 rounded-full bg-slate-200" />
                       </div>
                     ))}
                   </div>
                 ) : leads.length === 0 ? (
-                  <div className="rounded-3xl border border-[#EEF0F4] bg-[#F8F9FB] p-6 sm:p-7">
-                    <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-center gap-3.5">
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#18191C] text-[#F7F3E8]">
-                          <Compass className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <h3 className="text-base font-bold tracking-tight text-[#18191C]">
-                            Ready to scrape local businesses
-                          </h3>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            Enter any business niche &amp; city below to start collecting verified WhatsApp numbers.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Inline Quick Scrape Strip */}
-                    <form onSubmit={handleRunScraper} className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-                      <div className="relative flex-1">
-                        <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Search any business niche & city..."
-                          className="w-full rounded-full border border-[#E5E7EB] bg-white py-2.5 pr-4 pl-10 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C]"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={isScraping || !searchQuery.trim()}
-                        className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#18191C] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#2A2C32] disabled:opacity-45"
-                      >
-                        <Plus className="h-3.5 w-3.5 text-[#B8D4F8]" />
-                        Scrape Now
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsScrapeModalOpen(true)}
-                        className="cursor-pointer rounded-full bg-white px-4 py-2.5 text-xs font-bold text-[#18191C] ring-1 ring-[#E5E7EB] transition hover:bg-[#F4F5F7]"
-                      >
-                        Options
-                      </button>
-                    </form>
-
-                    {/* 3-Step Workflow Strip + Recent Searches */}
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#EAECEF] pt-4">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
-                        <span className="rounded-full bg-white px-2.5 py-1 text-[#18191C]">1. Scrape Maps</span>
-                        <span>→</span>
-                        <span className="rounded-full bg-white px-2.5 py-1 text-[#18191C]">2. Export .vcf</span>
-                        <span>→</span>
-                        <span className="rounded-full bg-white px-2.5 py-1 text-[#18191C]">3. Pitch &amp; Sync Sheet</span>
-                      </div>
-                      {recentSearches.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {recentSearches.slice(0, 3).map((prompt) => (
-                            <button
-                              key={prompt}
-                              type="button"
-                              onClick={() => {
-                                setSearchQuery(prompt);
-                                setIsScrapeModalOpen(true);
-                              }}
-                              className="cursor-pointer rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[#18191C] shadow-xs transition hover:bg-[#18191C] hover:text-white"
-                            >
-                              {prompt}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                  <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-8 text-center">
+                    <p className="text-sm font-semibold text-[#1D1E22]">No leads scraped yet</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Click Quick Scrape in the sidebar or search above to fetch verified numbers.
+                    </p>
                   </div>
                 ) : filteredLeads.length === 0 ? (
-                  <div className="rounded-3xl bg-[#F8F9FB] p-10 text-center">
-                    <p className="text-sm font-semibold text-[#18191C]">No leads match this filter</p>
+                  <div className="rounded-2xl bg-[#F7F8F9] p-8 text-center">
+                    <p className="text-sm font-semibold text-[#1D1E22]">No leads match this filter</p>
                     <button
                       type="button"
                       onClick={() => {
                         setTableFilter("");
                         setOverviewFilter("all");
+                        setNicheFilter("all");
                       }}
-                      className="mt-3 rounded-full bg-[#18191C] px-4 py-1.5 text-xs font-semibold text-white"
+                      className="mt-3 cursor-pointer rounded-full bg-[#1D1E22] px-4 py-1.5 text-xs font-semibold text-white"
                     >
                       Reset filters
                     </button>
                   </div>
                 ) : (
                   <div>
-                    <div className="hidden sm:flex items-center justify-between px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="hidden sm:flex items-center justify-between border-b border-[#F1F3F5] px-3 pb-2.5 text-[11px] font-medium text-slate-400">
                       <span>Business</span>
-                      <span>Phone · Pipeline Stage · Action</span>
+                      <span>Phone · Stage · Action</span>
                     </div>
-                    <div className="divide-y divide-[#F1F3F5]">
-                    {filteredLeads.map(({ lead, index }) => {
-                      const crm = getCrmForLead(lead);
-                      const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
-                      const isStarred = starredIds.has(lead.id);
-                      const serialName = buildSequentialContactName(
-                        lead.title,
-                        effectiveLocation,
-                        index + 1
-                      );
-                      const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
+                    <div className="divide-y divide-[#F3F4F6]">
+                      {filteredLeads.map(({ lead, index, niche, opportunity }) => {
+                        const crm = getCrmForLead(lead);
+                        const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
+                        const isCalled = calledIds.has(lead.id);
+                        const isFollowDue = isFollowUpDue(crm, nowMs);
+                        const isStarred = starredIds.has(lead.id);
+                        const nicheMeta = getNicheMeta(niche);
+                        const telUrl = buildTelUrl(lead.phone, lead.whatsappPhone);
+                        const serialName = buildSequentialContactName(
+                          lead.title,
+                          effectiveLocation,
+                          index + 1
+                        );
+                        const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
 
-                      return (
-                        <div
-                          key={lead.id}
-                          onClick={() => setSelectedLead(lead)}
-                          className="lead-row group flex cursor-pointer flex-col gap-3 rounded-2xl px-3 py-3.5 transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          {/* Left: Dark Monogram + Business + Serial */}
-                          <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#18191C] font-mono text-xs font-bold text-[#F7F3E8]">
-                              {monogram}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <p className="truncate text-sm font-bold text-[#18191C]">
-                                  {lead.title}
+                        return (
+                          <div
+                            key={lead.id}
+                            onClick={() => setSelectedLead(lead)}
+                            className="lead-row group flex cursor-pointer flex-col gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            {/* Left: Avatar + Business + Badges */}
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] font-mono text-xs font-bold text-[#1D1E22]">
+                                {monogram}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="truncate text-sm font-semibold text-[#1D1E22]">
+                                    {lead.title}
+                                  </p>
+                                  <span
+                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
+                                  >
+                                    {nicheMeta.shortLabel}
+                                  </span>
+                                  {isFollowDue && (
+                                    <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                      48h Due
+                                    </span>
+                                  )}
+                                  {opportunity.needsReviewQr && (
+                                    <span className="shrink-0 rounded-full bg-[#FAF4E6] px-2 py-0.5 text-[10px] font-semibold text-[#78350F]">
+                                      Needs Review QR
+                                    </span>
+                                  )}
+                                  {opportunity.needsDigitalHub && (
+                                    <span className="shrink-0 rounded-full bg-[#E2D8EB]/70 px-2 py-0.5 text-[10px] font-semibold text-[#392D47]">
+                                      Needs Digital Hub
+                                    </span>
+                                  )}
+                                  {typeof lead.rating === "number" && (
+                                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-600">
+                                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                      {lead.rating.toFixed(1)}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="truncate text-[11px] text-slate-400">
+                                  {serialName}
+                                  {lead.category ? ` · ${lead.category}` : ""}
                                 </p>
-                                {typeof lead.rating === "number" && (
-                                  <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-600">
-                                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                                    {lead.rating.toFixed(1)}
+                              </div>
+                            </div>
+
+                            {/* Right: Stage Pills + Phone + Direct Call + WhatsApp + Star */}
+                            <div
+                              className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex flex-wrap items-center gap-1">
+                                {!isSent && (
+                                  <span className="rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                    Pending
                                   </span>
                                 )}
+                                {ROW_STAGE_PILLS.map((pill) => {
+                                  const active =
+                                    pill.key === "msg_sent" ? isSent : Boolean(crm?.[pill.key]);
+                                  return (
+                                    <button
+                                      key={pill.key}
+                                      type="button"
+                                      onClick={() => handleToggleStage(lead, pill.key)}
+                                      className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-all active:scale-95 ${
+                                        active
+                                          ? pill.activeCls
+                                          : "bg-[#F3F4F6] text-slate-500 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                                      }`}
+                                      title={`Toggle ${pill.label}`}
+                                    >
+                                      {pill.label}
+                                    </button>
+                                  );
+                                })}
                               </div>
-                              <p className="truncate text-[11px] font-medium text-slate-400">
-                                {serialName}
-                                {lead.category ? ` · ${lead.category}` : ""}
-                              </p>
-                            </div>
-                          </div>
 
-                          {/* Phone + Quick Status Pills + WA + Star */}
-                          <div
-                            className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {/* Interactive Status Selector Pills */}
-                            <div className="flex flex-wrap items-center gap-1">
-                              {!isSent && (
-                                <span className="rounded-full bg-[#F4F5F7] px-2.5 py-1 text-[10px] font-semibold text-slate-500">
-                                  Pending
-                                </span>
-                              )}
-                              {ROW_STAGE_PILLS.map((pill) => {
-                                const active =
-                                  pill.key === "msg_sent" ? isSent : Boolean(crm?.[pill.key]);
-                                return (
+                              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                                <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
+                                  <span>{lead.phone}</span>
                                   <button
-                                    key={pill.key}
                                     type="button"
-                                    onClick={() => handleToggleStage(lead, pill.key)}
-                                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold transition-all active:scale-95 ${
-                                      active
-                                        ? pill.activeCls
-                                        : "bg-[#F4F5F7]/60 text-slate-500 sm:bg-transparent sm:text-slate-400 hover:bg-[#F4F5F7] hover:text-[#18191C]"
-                                    }`}
-                                    title={`Toggle ${pill.label} & sync to Sheet`}
+                                    onClick={() => handleCopyPhone(lead)}
+                                    className="rounded-full p-1 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
+                                    title="Copy phone"
                                   >
-                                    {pill.label}
+                                    {copiedId === lead.id ? (
+                                      <Check className="h-3 w-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
                                   </button>
-                                );
-                              })}
-                            </div>
+                                </div>
 
-                            {/* Phone + Quick WhatsApp + Star */}
-                            <div className="flex items-center justify-between gap-2 sm:justify-end">
-                              <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#18191C]">
-                                <span>{lead.phone}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyPhone(lead)}
-                                  className="rounded-full p-1 text-slate-400 hover:bg-[#E8EAEE] hover:text-[#18191C]"
-                                  title="Copy phone"
-                                >
-                                  {copiedId === lead.id ? (
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                </button>
-                              </div>
-
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleSendWhatsApp(lead, "desktop")}
-                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
-                                    isSent
-                                      ? "bg-[#E9F7EF] text-[#14532D]"
-                                      : "bg-[#18191C] text-white hover:bg-[#2A2C32]"
-                                  }`}
-                                  title="Open WhatsApp & sync to Google Sheet"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                  {isSent ? "Sent" : "WA"}
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => toggleStar(lead.id)}
-                                  className="cursor-pointer rounded-full p-1.5 text-slate-300 transition hover:bg-[#F4F5F7] hover:text-amber-400"
-                                  title={isStarred ? "Unstar lead" : "Star lead"}
-                                >
-                                  <Star
-                                    className={`h-4 w-4 ${
-                                      isStarred ? "fill-amber-400 text-amber-400" : ""
+                                <div className="flex items-center gap-1.5">
+                                  <a
+                                    href={telUrl}
+                                    onClick={() => handleDirectCall(lead)}
+                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                      isCalled
+                                        ? "bg-[#E9F7EF] text-[#14532D] ring-1 ring-[#14532D]/20"
+                                        : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
                                     }`}
-                                  />
-                                </button>
+                                    title={`Call ${lead.phone}`}
+                                  >
+                                    <PhoneCall className="h-3 w-3" />
+                                    {isCalled ? "Called" : "Call"}
+                                  </a>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSendWhatsApp(lead, "desktop")}
+                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                      isSent
+                                        ? "bg-[#E9F7EF] text-[#14532D]"
+                                        : "bg-[#222428] text-white hover:bg-[#141518]"
+                                    }`}
+                                    title="Open WhatsApp & sync"
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    {isSent ? "Sent" : "WA"}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleStar(lead.id)}
+                                    className="cursor-pointer rounded-full p-1 text-slate-300 transition hover:bg-[#F3F4F6] hover:text-amber-400"
+                                    title={isStarred ? "Unstar lead" : "Star lead"}
+                                  >
+                                    <Star
+                                      className={`h-4 w-4 ${
+                                        isStarred ? "fill-amber-400 text-amber-400" : ""
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
               </section>
-
-              {/* Right Feature Card: High-Contrast Dark Obsidian Quick Outreach & Batch Card */}
-              <aside className="xl:col-span-4 lg:sticky lg:top-6">
-                <div className="bento-card relative overflow-hidden rounded-3xl bg-[#1E2025] p-6 text-white shadow-xl">
-                  {/* Ambient sheen + geometric wireframe accents */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#B8D4F8]/10 blur-2xl"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-10 -bottom-10 h-44 w-44 rotate-12 rounded-3xl border border-white/10"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-4 -bottom-4 h-32 w-32 rotate-12 rounded-2xl border border-white/10"
-                  />
-
-                  <div className="relative z-10 space-y-5">
-                    <div>
-                      <h3 className="text-xl font-extrabold leading-snug tracking-tight text-white">
-                        Outreach{" "}
-                        <span className="inline-block -rotate-2 rounded-full bg-[#C7BDF4] px-3 py-0.5 text-sm font-bold text-[#18191C]">
-                          Batch of 5
-                        </span>{" "}
-                        ready to pitch!
-                      </h3>
-                      <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">
-                        {leads.length > 0
-                          ? nextBatchLeads.length > 0
-                            ? `${nextBatchLeads.length} unsent leads queued next. Every send syncs automatically to Google Sheets.`
-                            : "Current scrape batch complete! Run a fresh query to load more leads."
-                          : "Scrape Google Maps businesses, export clean .vcf contacts, and message safely."}
-                      </p>
-                    </div>
-
-                    {/* Batch Preview Chips (Next up to 3 names) */}
-                    {nextBatchLeads.length > 0 && (
-                      <div className="space-y-1.5 rounded-2xl bg-white/5 p-3">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                          Next in Batch ({nextBatchLeads.length})
-                        </span>
-                        <div className="space-y-1">
-                          {nextBatchLeads.slice(0, 3).map((b) => (
-                            <button
-                              key={b.id}
-                              type="button"
-                              onClick={() => setSelectedLead(b)}
-                              className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1 text-left text-xs text-zinc-200 transition hover:bg-white/10"
-                            >
-                              <span className="truncate font-medium">{b.title}</span>
-                              <span className="ml-2 shrink-0 font-mono text-[10px] text-[#B8D4F8]">
-                                Pitch →
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Primary Ice-Blue Pill CTA + Secondary Scrape Pill */}
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {nextBatchLeads.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedLead(nextBatchLeads[0])}
-                          className="cursor-pointer rounded-full bg-[#B8D4F8] px-5 py-2.5 text-xs font-bold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
-                        >
-                          Send Next Pitch
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setIsScrapeModalOpen(true)}
-                          className="cursor-pointer rounded-full bg-[#B8D4F8] px-5 py-2.5 text-xs font-bold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
-                        >
-                          Scrape New Leads
-                        </button>
-                      )}
-
-                      {nextBatchLeads.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setIsScrapeModalOpen(true)}
-                          className="cursor-pointer rounded-full bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
-                        >
-                          New Scrape
-                        </button>
-                      )}
-                    </div>
-
-                    {/* .vcf Contact Download Section */}
-                    {leads.length > 0 && (
-                      <div className="border-t border-white/10 pt-4 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                          <span className="flex items-center gap-1.5 font-semibold text-zinc-200">
-                            <Download className="h-3.5 w-3.5 text-[#B8D4F8]" />
-                            Download .vcf Contacts
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowAndroidGuide(true)}
-                            className="underline decoration-zinc-600 hover:text-white"
-                          >
-                            Android guide
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleTriggerDownload("apple")}
-                            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/10 py-2 text-[11px] font-semibold text-white transition hover:bg-white/15"
-                          >
-                            <span>Apple / Mac</span>
-                            {downloadSuccessPlatform === "apple" && (
-                              <Check className="h-3 w-3 text-emerald-400" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleTriggerDownload("android")}
-                            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/10 py-2 text-[11px] font-semibold text-white transition hover:bg-white/15"
-                          >
-                            <Smartphone className="h-3 w-3 text-[#B8D4F8]" />
-                            <span>Android</span>
-                            {downloadSuccessPlatform === "android" && (
-                              <Check className="h-3 w-3 text-emerald-400" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </aside>
             </div>
-          </div>
-        )}
+          )}
 
         {/* VIEW 2: FULL PIPELINE LIST */}
         {navView === "pipeline" && (
           <div className="space-y-5">
             {/* Pipeline Filters Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-[#F8F9FB] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-[#ECEEF2] bg-[#F7F8F9] p-4">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { id: "all" as const, label: "All", count: crmCounts.all },
@@ -1563,8 +1881,8 @@ export default function LeadDashboardPage() {
                     onClick={() => setCrmStatusFilter(tab.id)}
                     className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       crmStatusFilter === tab.id
-                        ? "bg-[#18191C] text-white"
-                        : "bg-white text-slate-600 hover:text-[#18191C]"
+                        ? "bg-[#1D1E22] text-white"
+                        : "bg-white text-slate-600 hover:text-[#1D1E22]"
                     }`}
                   >
                     {tab.label} ({tab.count})
@@ -1576,7 +1894,7 @@ export default function LeadDashboardPage() {
                 <select
                   value={crmCityFilter}
                   onChange={(e) => setCrmCityFilter(e.target.value)}
-                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#18191C] outline-none"
+                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
                 >
                   <option value="all">All Cities ({crmLeads.length})</option>
                   {crmCities.map((c) => (
@@ -1589,7 +1907,7 @@ export default function LeadDashboardPage() {
                 <select
                   value={crmSortMode}
                   onChange={(e) => setCrmSortMode(e.target.value as "recent" | "progress")}
-                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#18191C] outline-none"
+                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
                 >
                   <option value="recent">Sort: Recent</option>
                   <option value="progress">Sort: Progress</option>
@@ -1599,7 +1917,7 @@ export default function LeadDashboardPage() {
                   type="button"
                   onClick={() => exportCSV(filteredCRMLeads, `leadflow-${crmCityFilter}.csv`)}
                   disabled={filteredCRMLeads.length === 0}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#18191C] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                 >
                   <FileDown className="h-3.5 w-3.5" /> Export CSV
                 </button>
@@ -1615,45 +1933,189 @@ export default function LeadDashboardPage() {
           </div>
         )}
 
-        {/* VIEW 3: EXPORTS & SETTINGS */}
+        {/* VIEW 3: CITY & SERVICE WIN-RATE ANALYTICS */}
+        {navView === "analytics" && (
+          <div className="space-y-6">
+            {/* Pipeline & Revenue Summary Cards */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="rounded-[20px] bg-[#F7D774] p-5 space-y-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-[#3B3010]">
+                  <IndianRupee className="h-3.5 w-3.5" /> Closed Won Revenue
+                </span>
+                <p className="font-mono text-2xl font-bold tabular-nums text-[#1D1E22]">
+                  ₹{analytics.totalRevenueWon.toLocaleString("en-IN")}
+                </p>
+                <p className="text-[11px] font-medium text-[#3B3010]/75 tabular-nums">
+                  From {analytics.wonCount} delivered deals
+                </p>
+              </div>
+
+              <div className="rounded-[20px] bg-[#CEDCEB] p-5 space-y-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-[#2A3746]">
+                  <TrendingUp className="h-3.5 w-3.5" /> Active Pipeline Value
+                </span>
+                <p className="font-mono text-2xl font-bold tabular-nums text-[#1D1E22]">
+                  ₹{analytics.activePipelineRevenue.toLocaleString("en-IN")}
+                </p>
+                <p className="text-[11px] font-medium text-[#2A3746]/75 tabular-nums">
+                  {analytics.activeCount} deals in demo / progress
+                </p>
+              </div>
+
+              <div className="rounded-[20px] bg-[#E2D8EB] p-5 space-y-1.5">
+                <span className="text-xs font-medium text-[#392D47]">Tracked Cities &amp; Niches</span>
+                <p className="font-mono text-2xl font-bold tabular-nums text-[#1D1E22]">
+                  {analytics.cityStats.length} Cities · {analytics.serviceStats.length} Offers
+                </p>
+                <p className="text-[11px] font-medium text-[#392D47]/75">
+                  Synced live from notes &amp; pipeline stages
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {/* City-by-City Performance */}
+              <div className="rounded-[22px] border border-[#ECEEF2] bg-[#FAFBFB] p-5 space-y-3">
+                <h2 className="text-sm font-bold text-[#1D1E22]">City-by-City Performance</h2>
+                {analytics.cityStats.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Scrape and message leads across cities to compare reply and close rates.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {analytics.cityStats.map((c) => (
+                      <div
+                        key={c.city}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#ECEEF2] bg-white p-3.5 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-[#1D1E22]">{c.city}</p>
+                          <p className="text-[11px] text-slate-500 tabular-nums">
+                            {c.total} leads · {c.sent} sent · {c.replied} replied · {c.delivered} won
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[11px] font-bold tabular-nums">
+                          <span className="rounded-full bg-[#E9F7EF] px-2.5 py-1 text-[#14532D]">
+                            {c.replyRate}% reply
+                          </span>
+                          <span className="rounded-full bg-[#F7D774]/50 px-2.5 py-1 text-[#3B3010]">
+                            {c.winRate}% win
+                          </span>
+                          {c.revenue > 0 && (
+                            <span className="rounded-full bg-[#1D1E22] px-2.5 py-1 text-white">
+                              ₹{c.revenue.toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Service / Niche Performance */}
+              <div className="rounded-[22px] border border-[#ECEEF2] bg-[#FAFBFB] p-5 space-y-3">
+                <h2 className="text-sm font-bold text-[#1D1E22]">Service &amp; Niche Win Rates</h2>
+                {analytics.serviceStats.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Send service pitches and quotes to measure which offer converts best.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {analytics.serviceStats.map((s) => (
+                      <div
+                        key={s.name}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#ECEEF2] bg-white p-3.5 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-[#1D1E22]">{s.name}</p>
+                          <p className="text-[11px] text-slate-500 tabular-nums">
+                            {s.sent} sent · {s.replied} replied · {s.delivered} delivered
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[11px] font-bold tabular-nums">
+                          <span className="rounded-full bg-[#E2D8EB] px-2.5 py-1 text-[#392D47]">
+                            {s.winRate}% win
+                          </span>
+                          {s.revenue > 0 && (
+                            <span className="rounded-full bg-[#1D1E22] px-2.5 py-1 text-white">
+                              ₹{s.revenue.toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 4: EXPORTS & SETTINGS */}
         {navView === "settings" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Pitch Template Card */}
-            <div className="rounded-3xl bg-[#F3F7FC] p-5 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-bold text-[#18191C]">Default WhatsApp Pitch</h2>
-                <div className="flex flex-wrap gap-1.5">
-                  {["{business_name}", "{location}", "{phone}"].map((token) => (
-                    <button
-                      key={token}
-                      type="button"
-                      onClick={() =>
-                        setPitchTemplate((p) => (p.includes(token) ? p : `${p.trim()} ${token}`))
-                      }
-                      className="rounded-full bg-white px-2.5 py-1 font-mono text-[10px] font-semibold text-[#18191C]"
-                    >
-                      +{token}
-                    </button>
-                  ))}
+            {/* Multi-Service Offer Presets Summary Card */}
+            <div className="rounded-[22px] bg-[#E2D8EB]/65 p-5 sm:p-6 flex flex-col justify-between space-y-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-[#1D1E22]">
+                    Multi-Service Offer &amp; Pitch Presets
+                  </h2>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#392D47]">
+                    Auto-Matched by Niche
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-600">
+                  Cafés &amp; Restaurants auto-load your{" "}
+                  <strong>
+                    {offerConfig.autoAttachMenuQr && offerConfig.autoAttachSmartQr
+                      ? "Combined Hospitality Bundle"
+                      : offerConfig.autoAttachMenuQr
+                      ? "QR Menu & Menu Redesign"
+                      : "All-in-One Smart QR"}
+                  </strong>
+                  . Hospitals, Salons &amp; other niches auto-load{" "}
+                  <strong>
+                    {offerConfig.preferCustomNicheTemplate
+                      ? "Custom Niche Template"
+                      : "All-in-One Smart QR Stand"}
+                  </strong>
+                  .
+                </p>
+
+                <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                  <div className="rounded-2xl bg-white/85 p-3 text-xs">
+                    <span className="font-bold text-[#1D1E22]">Menu Redesign + QR</span>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {offerConfig.autoAttachMenuQr ? "Enabled by default" : "Disabled"}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-white/85 p-3 text-xs">
+                    <span className="font-bold text-[#1D1E22]">All-in-One Smart QR</span>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {offerConfig.autoAttachSmartQr ? "Enabled by default" : "Disabled"}
+                    </p>
+                  </div>
                 </div>
               </div>
-              <textarea
-                rows={5}
-                value={pitchTemplate}
-                onChange={(e) => setPitchTemplate(e.target.value)}
-                className="w-full resize-none rounded-2xl border border-[#DCE6F5] bg-white p-4 text-sm leading-relaxed text-[#18191C] outline-none focus:border-[#18191C]"
-              />
-              <p className="text-xs text-slate-500">
-                Saved automatically in your browser and used across Quick Send and Pitch Drawer.
-              </p>
+
+              <button
+                type="button"
+                onClick={() => setIsOfferDrawerOpen(true)}
+                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1D1E22] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#2F3137]"
+              >
+                <Layers className="h-3.5 w-3.5 text-[#F7D774]" />
+                Configure Offer &amp; Pitch Presets
+              </button>
             </div>
 
             {/* Contacts Export & Data Management */}
             <div className="space-y-5">
-              <div className="rounded-3xl bg-[#FAF4E6] p-5 sm:p-6 space-y-4">
+              <div className="rounded-[22px] bg-[#F7D774]/45 p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-base font-bold text-[#18191C]">Export Contacts (.vcf)</h2>
+                    <h2 className="text-base font-bold text-[#1D1E22]">Export Contacts (.vcf)</h2>
                     <p className="text-xs text-slate-600">
                       Save {leads.length} leads into Apple or Android Contacts before messaging
                     </p>
@@ -1661,7 +2123,7 @@ export default function LeadDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setShowAndroidGuide(true)}
-                    className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#18191C]"
+                    className="cursor-pointer rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#1D1E22]"
                   >
                     Import Guide
                   </button>
@@ -1672,7 +2134,7 @@ export default function LeadDashboardPage() {
                     type="button"
                     onClick={() => handleTriggerDownload("apple")}
                     disabled={leads.length === 0}
-                    className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#18191C] py-3 text-xs font-semibold text-white disabled:opacity-40"
+                    className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#1D1E22] py-3 text-xs font-semibold text-white disabled:opacity-40"
                   >
                     <Download className="h-4 w-4" />
                     Apple / Mac (.vcf)
@@ -1681,7 +2143,7 @@ export default function LeadDashboardPage() {
                     type="button"
                     onClick={() => handleTriggerDownload("android")}
                     disabled={leads.length === 0}
-                    className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-white py-3 text-xs font-semibold text-[#18191C] shadow-xs disabled:opacity-40"
+                    className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-white py-3 text-xs font-semibold text-[#1D1E22] shadow-xs disabled:opacity-40"
                   >
                     <Smartphone className="h-4 w-4" />
                     Android / Google (.vcf)
@@ -1689,13 +2151,13 @@ export default function LeadDashboardPage() {
                 </div>
               </div>
 
-              <div className="rounded-3xl bg-[#F4F5F7] p-6 space-y-3">
-                <h2 className="text-base font-bold text-[#18191C]">Workspace Controls</h2>
+              <div className="rounded-[22px] bg-[#F3F4F6] p-6 space-y-3">
+                <h2 className="text-base font-bold text-[#1D1E22]">Workspace Controls</h2>
                 <div className="flex flex-wrap gap-2.5">
                   <button
                     type="button"
                     onClick={() => setIsKeyModalOpen(true)}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#18191C] px-4 py-2 text-xs font-semibold text-white"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#1D1E22] px-4 py-2 text-xs font-semibold text-white"
                   >
                     <Key className="h-3.5 w-3.5" /> Manage Apify Key Pool ({activeKeyInfo?.total ?? 1})
                   </button>
@@ -1722,20 +2184,247 @@ export default function LeadDashboardPage() {
         )}
       </main>
 
+      {/* RIGHT STUDIO PANEL (PROFILE / SYNC STATUS + BATCH AGENDA + VCF EXPORTS) */}
+      <aside className="flex w-full shrink-0 flex-col justify-between gap-6 border-t border-[#ECEEF2] bg-[#F2F3F5] p-5 sm:p-6 lg:w-[296px] lg:border-t-0 lg:border-l">
+        <div className="space-y-6">
+          {/* Top Agency Workspace Block (Inspired by Mindease Profile Card) */}
+          <div className="relative flex flex-col items-center text-center">
+            <button
+              type="button"
+              onClick={() => setIsOfferDrawerOpen(true)}
+              aria-label="Open Offer Settings"
+              title="Offer & Limit Settings"
+              className="absolute top-0 right-0 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-white hover:text-[#1D1E22]"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+
+            <div className="relative mt-1 flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-[#CEDCEB] font-mono text-lg font-extrabold text-[#1D1E22] shadow-xs">
+              LF
+              <span
+                className={`absolute right-0 bottom-0 h-3.5 w-3.5 rounded-full border-2 border-white ${
+                  syncPulse ? "animate-pulse bg-emerald-500" : "bg-emerald-500"
+                }`}
+              />
+            </div>
+
+            <h2 className="mt-3 max-w-full truncate text-sm font-bold text-[#1D1E22]">
+              {effectiveLocation || "LeadFlow Agency"}
+            </h2>
+            <p className="mt-0.5 max-w-full truncate text-[11px] font-medium text-slate-400">
+              {searchQuery || "Local Outreach Workspace"}
+            </p>
+
+            <button
+              type="button"
+              onClick={handleManualSheetSync}
+              disabled={isSyncingSheet}
+              className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs transition hover:bg-[#FAFBFB]"
+              title="Click to sync workspace"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+              <span className="max-w-[165px] truncate">
+                {sheetSyncStatus ||
+                  (isSyncingSheet
+                    ? "Syncing..."
+                    : isSupabaseConfigured
+                    ? "Supabase + Sheet"
+                    : "Sheet Live")}
+              </span>
+              <ChevronDown className="h-3 w-3 text-slate-400" />
+            </button>
+          </div>
+
+          {/* Daily Batch Schedule Section (Matching My Agenda) */}
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#1D1E22]">Daily Batch</h3>
+              <button
+                type="button"
+                onClick={() => setIsOfferDrawerOpen(true)}
+                className="cursor-pointer rounded-full border border-[#D8DBE0] bg-white px-3 py-1 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
+              >
+                Limits
+              </button>
+            </div>
+
+            {/* 7-Pill Batch / Day Strip (Dark pill marks active batch) */}
+            <div className="grid grid-cols-5 gap-1.5 rounded-2xl bg-white/75 p-2 text-center">
+              {[1, 2, 3, 4, 5].map((bNum) => {
+                const isActive = bNum === activeBatchNum;
+                return (
+                  <div
+                    key={bNum}
+                    className={`flex flex-col items-center rounded-xl py-1.5 font-mono transition ${
+                      isActive ? "bg-[#1D1E22] text-white shadow-xs" : "text-slate-500"
+                    }`}
+                  >
+                    <span className="text-[9px] font-semibold uppercase opacity-70">B</span>
+                    <span className="text-xs font-bold tabular-nums">{bNum}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Daily Limit Progress */}
+            <div className="space-y-1.5 px-1">
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <span>
+                  Batch {activeBatchNum} of {totalBatches} ({batchSize}/batch)
+                </span>
+                <span className="font-mono font-bold text-[#1D1E22] tabular-nums">
+                  {bentoMetrics.timeframeSent} / {dailyLimit}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white">
+                <div
+                  className="h-full rounded-full bg-[#1D1E22] transition-all duration-500"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round((bentoMetrics.timeframeSent / Math.max(1, dailyLimit)) * 100)
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* White Floating Queue Cards (Next up to 4 leads in batch) */}
+            <div className="space-y-2">
+              {nextBatchLeads.length === 0 ? (
+                <div className="rounded-2xl bg-white p-4 text-center text-xs text-slate-500 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                  {leads.length > 0
+                    ? "Current batch complete! Scrape more leads below."
+                    : "Scrape businesses to queue your next outreach batch."}
+                </div>
+              ) : (
+                nextBatchLeads.slice(0, 4).map((b, idx) => {
+                  const monogram = b.title.trim().slice(0, 2).toUpperCase() || "LD";
+                  const chipColors = [
+                    "bg-[#F7D774]",
+                    "bg-[#CEDCEB]",
+                    "bg-[#E2D8EB]",
+                    "bg-[#E9F7EF]",
+                  ];
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setSelectedLead(b)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-2xl bg-white p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:shadow-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-[#1D1E22]">{b.title}</p>
+                        <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
+                          {b.phone} · {getNicheMeta(getLeadNiche(b)).shortLabel}
+                        </p>
+                      </div>
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold text-[#1D1E22] ${
+                          chipColors[idx % chipColors.length]
+                        }`}
+                      >
+                        {monogram}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Primary CTA & .vcf Batch Exports */}
+        <div className="space-y-2.5 pt-2">
+          {nextBatchLeads.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setSelectedLead(nextBatchLeads[0])}
+              className="w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
+            >
+              Send Next Pitch
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsScrapeModalOpen(true)}
+              className="w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
+            >
+              Scrape New Leads
+            </button>
+          )}
+
+          {leads.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleTriggerDownload("apple")}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-white py-2 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
+              >
+                <Download className="h-3 w-3" />
+                <span>Apple .vcf</span>
+                {downloadSuccessPlatform === "apple" && (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTriggerDownload("android")}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-white py-2 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
+              >
+                <Smartphone className="h-3 w-3" />
+                <span>Android .vcf</span>
+                {downloadSuccessPlatform === "android" && (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+      </div>
+
       {/* INTERACTIVE PITCH & DETAILS DRAWER */}
       <LeadDrawer
         key={selectedLead?.id ?? "none"}
         lead={selectedLead}
         serialName={selectedLeadSerial}
+        nicheCategory={selectedLead ? getLeadNiche(selectedLead) : "other"}
         crmLead={selectedLeadCrm}
         location={effectiveLocation}
-        pitchTemplate={pitchTemplate}
+        offerConfig={offerConfig}
         isStarred={selectedLead ? starredIds.has(selectedLead.id) : false}
+        isCalled={selectedLead ? calledIds.has(selectedLead.id) : false}
+        isFollowUpDueLead={selectedLead ? isFollowUpDue(selectedLeadCrm, nowMs) : false}
         onToggleStar={toggleStar}
+        onDirectCall={handleDirectCall}
         onClose={() => setSelectedLead(null)}
         onToggleStage={handleToggleStage}
         onSaveNotes={handleSaveNotes}
         onSendWhatsApp={handleSendWhatsApp}
+        onSendQuote={handleSendQuote}
+      />
+
+      {/* OFFER & PITCH SETTINGS DRAWER */}
+      <OfferSettingsDrawer
+        open={isOfferDrawerOpen}
+        onClose={() => setIsOfferDrawerOpen(false)}
+        config={offerConfig}
+        dailyLimit={dailyLimit}
+        batchSize={batchSize}
+        onChange={(next) => {
+          setOfferConfig(next);
+          saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
+            if (r.ok) triggerSyncPulse();
+          });
+        }}
+        onBatchSettingsChange={(nextDaily, nextBatch) => {
+          setDailyLimit(nextDaily);
+          setBatchSize(nextBatch);
+          saveAgencySettingsToSupabase(offerConfig, nextDaily, nextBatch).then((r) => {
+            if (r.ok) triggerSyncPulse();
+          });
+        }}
       />
 
       {/* MODALS */}
@@ -1745,6 +2434,8 @@ export default function LeadDashboardPage() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         recentSearches={recentSearches}
+        selectedScrapeNiche={selectedScrapeNiche}
+        setSelectedScrapeNiche={setSelectedScrapeNiche}
         maxResults={maxResults}
         setMaxResults={setMaxResults}
         effectiveLocation={effectiveLocation}
@@ -1759,6 +2450,7 @@ export default function LeadDashboardPage() {
         errorMessage={errorMessage}
         onSubmit={handleRunScraper}
         onOpenKeyModal={() => setIsKeyModalOpen(true)}
+        onOpenOfferSettings={() => setIsOfferDrawerOpen(true)}
       />
 
       <KeyPoolModal

@@ -86,8 +86,8 @@ export function deriveScrapeBatches(leads: CRMLead[]): ScrapeBatchSummary[] {
     const city = (l.city || "Local").trim();
     const nicheLabel = (l.niche || "Other Businesses").trim();
     const ts = l.created_at || l.last_updated || "";
-    const hourKey = ts ? ts.slice(0, 13) : "unknown";
-    const key = `${city.toLowerCase()}|${nicheLabel.toLowerCase()}|${hourKey}`;
+    const batchTsKey = ts ? ts.slice(0, 16) : "unknown";
+    const key = `${city.toLowerCase()}|${nicheLabel.toLowerCase()}|${batchTsKey}`;
 
     const existing = buckets.get(key);
     if (existing) {

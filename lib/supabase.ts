@@ -249,6 +249,30 @@ export async function upsertSingleLeadToSupabase(
   return { ok: true };
 }
 
+/** Delete a batch of leads belonging to the current signed-in user */
+export async function deleteLeadsFromSupabase(
+  leadIds: string[]
+): Promise<{ deleted: number; error?: string }> {
+  if (!supabase || leadIds.length === 0) return { deleted: 0 };
+  const user = await getCurrentUser();
+  if (!user) return { deleted: 0, error: "Sign in required" };
+
+  let deleted = 0;
+  for (let i = 0; i < leadIds.length; i += 200) {
+    const chunk = leadIds.slice(i, i + 200);
+    const { error } = await supabase
+      .from("leads")
+      .delete()
+      .eq("user_id", user.id)
+      .in("id", chunk);
+
+    if (error) return { deleted, error: error.message };
+    deleted += chunk.length;
+  }
+
+  return { deleted };
+}
+
 /** Load user agency settings from Supabase */
 export async function loadAgencySettingsFromSupabase(): Promise<{
   config: OfferSettingsConfig;

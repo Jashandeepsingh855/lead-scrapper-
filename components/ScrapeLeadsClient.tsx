@@ -23,6 +23,8 @@ import {
   Search,
   SlidersHorizontal,
   Star,
+  Trash2,
+  X,
 } from "lucide-react";
 import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
@@ -31,6 +33,7 @@ import {
   crmToScrapedLead,
   deriveScrapeBatches,
   scrapedToCRM,
+  type ScrapeBatchSummary,
 } from "@/lib/crm";
 import {
   buildLeadDemoLink,
@@ -51,6 +54,7 @@ import {
   type OfferSettingsConfig,
 } from "@/lib/offers";
 import {
+  deleteLeadsFromSupabase,
   fetchLeadsFromSupabase,
   getCurrentUser,
   isSupabaseConfigured,
@@ -135,7 +139,10 @@ export default function ScrapeLeadsClient({
   const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
 
   // Filters, Sorting & Batch Selection
+  const [showAllLeads, setShowAllLeads] = useState(false);
   const [activeBatchKey, setActiveBatchKey] = useState<string | null>(null);
+  const [confirmDeleteBatchKey, setConfirmDeleteBatchKey] = useState<string | null>(null);
+  const [deletingBatchKey, setDeletingBatchKey] = useState<string | null>(null);
   const [searchFilter, setSearchFilter] = useState("");
   const [cityFilter, setCityFilter] = useState<string>("all");
   const [nicheFilter, setNicheFilter] = useState<NicheFilter>("all");
@@ -279,10 +286,13 @@ export default function ScrapeLeadsClient({
   // Derived Scrape History Batches & Filter Options
   const batches = useMemo(() => deriveScrapeBatches(crmLeads), [crmLeads]);
 
-  const activeBatch = useMemo(
-    () => batches.find((b) => b.key === activeBatchKey) ?? null,
-    [batches, activeBatchKey]
-  );
+  const activeBatch = useMemo(() => {
+    if (showAllLeads || batches.length === 0) return null;
+    return (activeBatchKey ? batches.find((b) => b.key === activeBatchKey) : null) ?? batches[0];
+  }, [batches, activeBatchKey, showAllLeads]);
+
+  const isViewingLatestBatch =
+    !showAllLeads && batches.length > 0 && activeBatch?.key === batches[0].key;
 
   const uniqueCities = useMemo(() => {
     const s = new Set<string>();
@@ -415,6 +425,16 @@ export default function ScrapeLeadsClient({
 
         setCrmLeads((prev) => [...freshCRM, ...prev]);
 
+        const firstCity = (freshCRM[0]?.city || "Local").trim().toLowerCase();
+        const firstNiche = (freshCRM[0]?.niche || "Other Businesses").trim().toLowerCase();
+        const freshBatchKey = `${firstCity}|${firstNiche}|${now.slice(0, 16)}`;
+        setShowAllLeads(false);
+        setActiveBatchKey(freshBatchKey);
+        setCityFilter("all");
+        setNicheFilter("all");
+        setStatusFilter("all");
+        setSearchFilter("");
+
         if (isSupabaseConfigured) {
           const sbRes = await upsertLeadsToSupabase(freshCRM);
           if (sbRes.error) {
@@ -432,9 +452,8 @@ export default function ScrapeLeadsClient({
           ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates`
           : `Added ${added.length} new leads to workspace`
       );
-      setActiveBatchKey(null);
-      if (rawCity) setCityFilter("all");
-      if (nichePreset !== "all") setNicheFilter(nichePreset);
+      if (added.length === 0 && rawCity) setCityFilter("all");
+      if (added.length === 0 && nichePreset !== "all") setNicheFilter(nichePreset);
     } catch (err) {
       setScrapeError(err instanceof Error ? err.message : "Failed to scrape leads.");
     } finally {
@@ -613,8 +632,65 @@ export default function ScrapeLeadsClient({
   function handleExportVisibleVcf(platform: VcfPlatform) {
     if (visibleLeads.length === 0) return;
     const scrapedList = visibleLeads.map((v) => v.scraped);
-    const loc = cityFilter !== "all" ? cityFilter : cityInput.trim() || "Local";
+    const loc =
+      activeBatch?.city ||
+      (cityFilter !== "all" ? cityFilter : cityInput.trim() || "Local");
     downloadVcf(scrapedList, loc, platform);
+  }
+
+  async function handleDeleteBatch(batch: ScrapeBatchSummary) {
+    const idSet = new Set(batch.leadIds);
+    setDeletingBatchKey(batch.key);
+    setScrapeError(null);
+
+    try {
+      if (isSupabaseConfigured) {
+        const res = await deleteLeadsFromSupabase(batch.leadIds);
+        if (res.error) {
+          setScrapeError(`Failed to delete batch from Supabase: ${res.error}`);
+          return;
+        }
+      }
+
+      setCrmLeads((prev) => prev.filter((l) => !idSet.has(l.id)));
+      setSelectedCrmLead((prev) => (prev && idSet.has(prev.id) ? null : prev));
+      setCalledIds((prev) => {
+        const next = new Set(prev);
+        idSet.forEach((id) => next.delete(id));
+        return next;
+      });
+      setStarredIds((prev) => {
+        const next = new Set(prev);
+        idSet.forEach((id) => next.delete(id));
+        return next;
+      });
+      setLeadTemplateOverrides((prev) => {
+        const next = { ...prev };
+        idSet.forEach((id) => delete next[id]);
+        return next;
+      });
+
+      try {
+        const rawSaved = localStorage.getItem("leadflow_saved_leads");
+        if (rawSaved) {
+          const parsed = JSON.parse(rawSaved) as ScrapedLead[];
+          if (Array.isArray(parsed)) {
+            localStorage.setItem(
+              "leadflow_saved_leads",
+              JSON.stringify(parsed.filter((s) => !idSet.has(s.id)))
+            );
+          }
+        }
+      } catch {}
+
+      if (activeBatchKey === batch.key) {
+        setActiveBatchKey(null);
+      }
+      setConfirmDeleteBatchKey(null);
+      flashSync(`Deleted ${batch.count} lead${batch.count === 1 ? "" : "s"}`);
+    } finally {
+      setDeletingBatchKey(null);
+    }
   }
 
   async function handleSignOut() {
@@ -929,23 +1005,42 @@ export default function ScrapeLeadsClient({
 
             {/* Scrape History Card */}
             <div className="scrape-card lg:col-span-5 flex flex-col rounded-[22px] border border-[#E6E8EC] bg-white p-5">
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <History className="h-4 w-4 text-[#1D1E22]" />
                   <h2 className="text-sm font-bold text-[#1D1E22]">Scrape History</h2>
                 </div>
-                {activeBatchKey ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveBatchKey(null)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F7D774] px-2.5 py-1 text-[11px] font-bold text-[#1D1E22]"
-                  >
-                    <RotateCcw className="h-3 w-3" /> All Leads
-                  </button>
-                ) : (
-                  <span className="text-[11px] font-medium text-slate-400">
-                    Click a batch to inspect
-                  </span>
+                {batches.length > 0 && (
+                  <div className="inline-flex rounded-full bg-[#F3F4F6] p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAllLeads(false);
+                        setActiveBatchKey(batches[0]?.key ?? null);
+                      }}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 transition ${
+                        !showAllLeads
+                          ? "bg-[#1D1E22] text-white"
+                          : "text-slate-600 hover:text-[#1D1E22]"
+                      }`}
+                    >
+                      Latest Batch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAllLeads(true);
+                        setActiveBatchKey(null);
+                      }}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 transition ${
+                        showAllLeads
+                          ? "bg-[#1D1E22] text-white"
+                          : "text-slate-600 hover:text-[#1D1E22]"
+                      }`}
+                    >
+                      All Leads ({crmLeads.length})
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -962,8 +1057,10 @@ export default function ScrapeLeadsClient({
                   data-lenis-prevent
                   className="max-h-[250px] space-y-2 overflow-y-auto pr-1"
                 >
-                  {batches.map((b) => {
-                    const selected = activeBatchKey === b.key;
+                  {batches.map((b, idx) => {
+                    const selected = !showAllLeads && activeBatch?.key === b.key;
+                    const confirming = confirmDeleteBatchKey === b.key;
+                    const deleting = deletingBatchKey === b.key;
                     const meta = getNicheMeta(b.nicheCategory);
                     const dateText =
                       isMounted && b.timestamp
@@ -976,23 +1073,32 @@ export default function ScrapeLeadsClient({
                         : "Synced";
 
                     return (
-                      <button
+                      <div
                         key={b.key}
-                        type="button"
-                        onClick={() =>
-                          setActiveBatchKey(selected ? null : b.key)
-                        }
-                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border p-3 text-left transition ${
+                        className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 transition ${
                           selected
                             ? "border-[#1D1E22] bg-[#FAF4E6]"
                             : "border-[#ECEEF2] bg-[#FAFBFB] hover:bg-white"
                         }`}
                       >
-                        <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAllLeads(false);
+                            setActiveBatchKey(b.key);
+                            setConfirmDeleteBatchKey(null);
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer text-left"
+                        >
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-xs font-bold text-[#1D1E22]">
                               {b.city}
                             </span>
+                            {idx === 0 && (
+                              <span className="rounded-full bg-[#1D1E22] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#F7D774]">
+                                Latest
+                              </span>
+                            )}
                             <span
                               className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
                             >
@@ -1000,11 +1106,46 @@ export default function ScrapeLeadsClient({
                             </span>
                           </div>
                           <p className="mt-0.5 text-[10px] font-medium text-slate-400">{dateText}</p>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="rounded-full bg-white px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#1D1E22] ring-1 ring-[#E5E7EB]">
+                            {b.count}
+                          </span>
+
+                          {confirming ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => handleDeleteBatch(b)}
+                                className="cursor-pointer rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                              >
+                                {deleting ? "..." : "Delete"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => setConfirmDeleteBatchKey(null)}
+                                aria-label="Cancel delete"
+                                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white text-slate-500 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteBatchKey(b.key)}
+                              title="Delete scrape batch"
+                              aria-label={`Delete batch ${b.city} ${b.nicheLabel}`}
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white text-slate-400 ring-1 ring-[#E5E7EB] transition hover:bg-rose-50 hover:text-rose-600 hover:ring-rose-200"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
-                        <span className="shrink-0 rounded-full bg-white px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums text-[#1D1E22] ring-1 ring-[#E5E7EB]">
-                          {b.count} leads
-                        </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1015,15 +1156,61 @@ export default function ScrapeLeadsClient({
           {/* FILTER, SORT & OUTREACH WORKSPACE */}
           <section className="space-y-3 rounded-[22px] border border-[#ECEEF2] bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-base font-bold text-[#1D1E22]">
                   {activeBatch
-                    ? `Batch: ${activeBatch.city} · ${activeBatch.nicheLabel}`
+                    ? `${isViewingLatestBatch ? "Latest Batch" : "Batch"}: ${activeBatch.city} · ${activeBatch.nicheLabel}`
                     : "All Scraped & Synced Leads"}
                 </h2>
                 <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
                   {visibleLeads.length} shown
                 </span>
+                {activeBatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllLeads(true);
+                      setActiveBatchKey(null);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-2.5 py-1 text-[11px] font-bold text-[#1D1E22] transition hover:bg-[#E7E9EE]"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Show All ({crmLeads.length})
+                  </button>
+                )}
+                {showAllLeads && batches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllLeads(false);
+                      setActiveBatchKey(batches[0].key);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FAF4E6] px-2.5 py-1 text-[11px] font-bold text-[#78350F] ring-1 ring-[#F7D774] transition hover:brightness-95"
+                  >
+                    Isolate Latest Batch ({batches[0].count})
+                  </button>
+                )}
+                {visibleLeads.length > 0 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleExportVisibleVcf("apple")}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F7D774] px-2.5 py-1 text-[11px] font-bold text-[#1D1E22] transition hover:brightness-95"
+                      title="Export visible batch/filtered leads as Apple iOS .vcf"
+                    >
+                      <Download className="h-3 w-3" />
+                      Apple .vcf ({visibleLeads.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportVisibleVcf("android")}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FAFBFB] px-2.5 py-1 text-[11px] font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB] transition hover:bg-[#F3F4F6]"
+                      title="Export visible batch/filtered leads as Android .vcf"
+                    >
+                      Android .vcf
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">

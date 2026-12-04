@@ -1,0 +1,64 @@
+import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { getSupabaseConfig } from "./client";
+
+/** Per-request server Supabase client wired to Next.js cookies */
+export async function createServerSupabaseClient(): Promise<SupabaseClient | null> {
+  const { url, key, isConfigured } = getSupabaseConfig();
+  if (!isConfigured) return null;
+
+  const cookieStore = await cookies();
+
+  return createServerClient(url, key, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll();
+      },
+      setAll(cookiesToSet) {
+        try {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options);
+          });
+        } catch {
+          // Called from a Server Component where setting cookies is a no-op; proxy.ts handles refresh
+        }
+      },
+    },
+  });
+}
+
+/** Verify authenticated session inside Route Handlers & Server Components */
+export async function requireAuthenticatedUser(): Promise<{
+  user: User | null;
+  errorResponse: NextResponse | null;
+}> {
+  const supabase = await createServerSupabaseClient();
+  if (!supabase) {
+    return {
+      user: null,
+      errorResponse: NextResponse.json(
+        { error: "Supabase auth is not configured in .env.local." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
+    return {
+      user: null,
+      errorResponse: NextResponse.json(
+        { error: "Unauthorized. Please sign in at /login." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  return { user, errorResponse: null };
+}

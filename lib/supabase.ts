@@ -1,10 +1,5 @@
-import {
-  createClient,
-  type AuthChangeEvent,
-  type Session,
-  type SupabaseClient,
-  type User,
-} from "@supabase/supabase-js";
+import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
+import { createClient, isSupabaseConfigured } from "./supabase/client";
 import type { CRMLead } from "./crm-types";
 import { exportCSV } from "./crm";
 import {
@@ -16,28 +11,8 @@ import {
   type QuoteServiceItem,
 } from "./offers";
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-const SUPABASE_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  "";
-
-export const isSupabaseConfigured = Boolean(
-  SUPABASE_URL &&
-    SUPABASE_KEY &&
-    !SUPABASE_KEY.includes("your_key") &&
-    !SUPABASE_KEY.includes("placeholder")
-);
-
-export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-    })
-  : null;
+export { createClient, isSupabaseConfigured };
+export const supabase = createClient();
 
 export type SupabaseAuthUser = User;
 
@@ -46,66 +21,45 @@ export async function signInWithEmail(
   email: string,
   password: string
 ): Promise<{ user: User | null; session: Session | null; error?: string }> {
-  if (!supabase) return { user: null, session: null, error: "Supabase key not configured in .env.local." };
-  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  const client = createClient();
+  if (!client) {
+    return {
+      user: null,
+      session: null,
+      error: "Supabase key not configured in .env.local.",
+    };
+  }
+  const { data, error } = await client.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
   if (error) return { user: null, session: null, error: error.message };
   return { user: data.user, session: data.session };
 }
 
-/** Create a new account with email + password + optional display name */
-export async function signUpWithEmail(
-  email: string,
-  password: string,
-  fullName?: string
-): Promise<{
-  user: User | null;
-  session: Session | null;
-  needsEmailConfirmation: boolean;
-  error?: string;
-}> {
-  if (!supabase) {
-    return {
-      user: null,
-      session: null,
-      needsEmailConfirmation: false,
-      error: "Supabase key not configured in .env.local.",
-    };
-  }
-  const { data, error } = await supabase.auth.signUp({
-    email: email.trim(),
-    password,
-    options: fullName?.trim() ? { data: { full_name: fullName.trim() } } : undefined,
-  });
-  if (error) {
-    return { user: null, session: null, needsEmailConfirmation: false, error: error.message };
-  }
-  return {
-    user: data.user,
-    session: data.session,
-    needsEmailConfirmation: Boolean(data.user && !data.session),
-  };
-}
-
 /** Sign out current user */
 export async function signOutUser(): Promise<void> {
-  if (!supabase) return;
-  await supabase.auth.signOut();
+  const client = createClient();
+  if (!client) return;
+  await client.auth.signOut();
 }
 
 /** Fetch current authenticated user safely */
 export async function getCurrentUser(): Promise<User | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase.auth.getSession();
-  if (error || !data.session?.user) return null;
-  return data.session.user;
+  const client = createClient();
+  if (!client) return null;
+  const { data, error } = await client.auth.getUser();
+  if (error || !data.user) return null;
+  return data.user;
 }
 
 /** Subscribe to Supabase auth state changes */
 export function subscribeAuthChanges(
   callback: (event: AuthChangeEvent, user: User | null) => void
 ): () => void {
-  if (!supabase) return () => {};
-  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+  const client = createClient();
+  if (!client) return () => {};
+  const { data } = client.auth.onAuthStateChange((event, session) => {
     callback(event, session?.user ?? null);
   });
   return () => data.subscription.unsubscribe();

@@ -5,6 +5,7 @@ import type {
   ScrapeResponseBody,
 } from "@/lib/types";
 import { extractLocationFromQuery } from "@/lib/vcf";
+import { requireAuthenticatedUser } from "@/lib/supabase/server";
 
 export const maxDuration = 300;
 
@@ -164,6 +165,9 @@ function isFailoverError(status: number, errorText: string): boolean {
 
 export async function POST(request: NextRequest) {
   try {
+    const { errorResponse } = await requireAuthenticatedUser();
+    if (errorResponse) return errorResponse;
+
     let body: Partial<ScrapeRequestBody>;
     try {
       body = (await request.json()) as Partial<ScrapeRequestBody>;

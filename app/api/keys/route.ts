@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuthenticatedUser } from "@/lib/supabase/server";
 
 function maskToken(token: string): string {
   if (token.length <= 8) return "****";
@@ -10,6 +11,9 @@ function maskToken(token: string): string {
 
 export async function GET() {
   try {
+    const { errorResponse } = await requireAuthenticatedUser();
+    if (errorResponse) return errorResponse;
+
     const rawTokens: string[] = [];
 
     const envMulti = process.env.APIFY_API_TOKENS || "";
@@ -88,6 +92,9 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    const { errorResponse } = await requireAuthenticatedUser();
+    if (errorResponse) return errorResponse;
+
     const body = (await request.json()) as { token?: string };
     const token = body.token?.trim();
     if (!token) {

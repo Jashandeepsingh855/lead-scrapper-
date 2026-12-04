@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
@@ -21,7 +22,6 @@ import {
   Key,
   Layers,
   ListChecks,
-  LogIn,
   LogOut,
   MessageSquare,
   MoreHorizontal,
@@ -89,7 +89,6 @@ import {
   upsertSingleLeadToSupabase,
   type SupabaseAuthUser,
 } from "@/lib/supabase";
-import AuthModal from "@/components/AuthModal";
 import CRMTable from "@/components/CRMTable";
 import LeadDrawer from "@/components/LeadDrawer";
 import OfferSettingsDrawer from "@/components/OfferSettingsDrawer";
@@ -121,6 +120,7 @@ const ROW_STAGE_PILLS: { key: CRMCheckField; label: string; activeCls: string }[
 ];
 
 export default function LeadDashboardPage() {
+  const router = useRouter();
   // Navigation & UI Modals
   const [navView, setNavView] = useState<NavView>("overview");
   const [isScrapeModalOpen, setIsScrapeModalOpen] = useState(false);
@@ -133,8 +133,6 @@ export default function LeadDashboardPage() {
 
   // Supabase Auth State
   const [authUser, setAuthUser] = useState<SupabaseAuthUser | null>(null);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [offlineBypass, setOfflineBypass] = useState(false);
 
   // Scraper, Offer & Pitch State
   const [searchQuery, setSearchQuery] = useState("");
@@ -354,18 +352,19 @@ export default function LeadDashboardPage() {
       setAuthUser(user);
       if (user) {
         hydrateSupabaseWorkspace();
-      } else if (!offlineBypass) {
-        setIsAuthModalOpen(true);
+      } else {
+        router.replace("/login");
       }
     });
 
     const unsubscribe = subscribeAuthChanges((event, user) => {
       setAuthUser(user);
       if (user && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED")) {
-        setIsAuthModalOpen(false);
         hydrateSupabaseWorkspace();
       } else if (event === "SIGNED_OUT") {
         setCrmLeads([]);
+        router.replace("/login");
+        router.refresh();
       }
     });
 
@@ -373,7 +372,15 @@ export default function LeadDashboardPage() {
       active = false;
       unsubscribe();
     };
-  }, [hydrateSupabaseWorkspace, offlineBypass]);
+  }, [hydrateSupabaseWorkspace, router]);
+
+  async function handleSignOut() {
+    await signOutUser();
+    setAuthUser(null);
+    setCrmLeads([]);
+    router.replace("/login");
+    router.refresh();
+  }
 
   // ⌘K / Ctrl+K Quick Search Shortcut
   useEffect(() => {
@@ -919,7 +926,7 @@ export default function LeadDashboardPage() {
 
   async function handleManualSync() {
     if (isSupabaseConfigured && !authUser) {
-      setIsAuthModalOpen(true);
+      router.replace("/login");
       return;
     }
     setIsSyncingDb(true);
@@ -1307,35 +1314,20 @@ export default function LeadDashboardPage() {
                 />
               </button>
 
-              {/* Sign In / Sign Out Pill */}
-              {authUser ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    signOutUser().then(() => {
-                      setAuthUser(null);
-                      setOfflineBypass(false);
-                      setIsAuthModalOpen(true);
-                    });
-                  }}
-                  title={`Signed in as ${authUser.email} — Click to sign out`}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE]"
-                >
-                  <LogOut className="h-3.5 w-3.5 text-slate-500" />
-                  <span className="hidden sm:inline max-w-[110px] truncate">
-                    {String(authUser.user_metadata?.full_name || authUser.email?.split("@")[0] || "Account")}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsAuthModalOpen(true)}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 text-xs font-semibold text-white transition hover:bg-[#141518]"
-                >
-                  <LogIn className="h-3.5 w-3.5 text-[#F7D774]" />
-                  <span>Sign In</span>
-                </button>
-              )}
+              {/* Sign Out Button */}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title={
+                  authUser?.email
+                    ? `Signed in as ${authUser.email} — Click to sign out`
+                    : "Sign out to /login"
+                }
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#1D1E22] px-3.5 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
+              >
+                <LogOut className="h-3.5 w-3.5 text-[#F7D774]" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             </div>
           </header>
 
@@ -2291,22 +2283,15 @@ export default function LeadDashboardPage() {
                 <ChevronDown className="h-3 w-3 text-slate-400" />
               </button>
 
-              {authUser && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    signOutUser().then(() => {
-                      setAuthUser(null);
-                      setOfflineBypass(false);
-                      setIsAuthModalOpen(true);
-                    });
-                  }}
-                  className="cursor-pointer rounded-full border border-[#D8DBE0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-[#FAFBFB] hover:text-[#1D1E22]"
-                  title="Sign out"
-                >
-                  Sign Out
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#D8DBE0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-[#FAFBFB] hover:text-[#1D1E22]"
+                title="Sign out"
+              >
+                <LogOut className="h-3 w-3" />
+                <span>Sign Out</span>
+              </button>
             </div>
           </div>
 
@@ -2541,21 +2526,6 @@ export default function LeadDashboardPage() {
       />
 
       <AndroidGuideModal open={showAndroidGuide} onClose={() => setShowAndroidGuide(false)} />
-
-      <AuthModal
-        open={isAuthModalOpen}
-        canDismiss={true}
-        onClose={() => {
-          setOfflineBypass(true);
-          setIsAuthModalOpen(false);
-        }}
-        onAuthenticated={(user) => {
-          setAuthUser(user);
-          setOfflineBypass(false);
-          setIsAuthModalOpen(false);
-          hydrateSupabaseWorkspace();
-        }}
-      />
     </div>
   );
 }

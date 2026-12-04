@@ -648,8 +648,14 @@ export default function LeadDashboardClient({
         if (overviewFilter === "starred" && !starredIds.has(lead.id)) return false;
 
         if (!q) return true;
-        const serial = buildSequentialContactName(lead.title, effectiveLocation, index + 1).toLowerCase();
+        const serialNum = index + 1;
+        const serialCode = `#${String(serialNum).padStart(2, "0")}`;
+        const rawSerialCode = `#${serialNum}`;
+        const serial = buildSequentialContactName(lead.title, effectiveLocation, serialNum).toLowerCase();
         return (
+          serialCode.includes(q) ||
+          rawSerialCode.includes(q) ||
+          String(serialNum) === q ||
           serial.includes(q) ||
           lead.title.toLowerCase().includes(q) ||
           lead.phone.toLowerCase().includes(q) ||
@@ -760,8 +766,14 @@ export default function LeadDashboardClient({
         if (overviewFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
         if (overviewFilter === "starred" && !starredIds.has(lead.id)) return false;
         if (!q) return true;
-        const serial = buildSequentialContactName(lead.title, effectiveLocation, index + 1).toLowerCase();
+        const serialNum = index + 1;
+        const serialCode = `#${String(serialNum).padStart(2, "0")}`;
+        const rawSerialCode = `#${serialNum}`;
+        const serial = buildSequentialContactName(lead.title, effectiveLocation, serialNum).toLowerCase();
         return (
+          serialCode.includes(q) ||
+          rawSerialCode.includes(q) ||
+          String(serialNum) === q ||
           serial.includes(q) ||
           lead.title.toLowerCase().includes(q) ||
           lead.phone.toLowerCase().includes(q) ||
@@ -2287,6 +2299,7 @@ export default function LeadDashboardClient({
                 ) : queueViewMode === "focus" ? (
                   <FocusOutreachCard
                     lead={focusCurrent?.lead ?? null}
+                    serialNumber={focusCurrent ? focusCurrent.index + 1 : undefined}
                     niche={focusCurrent?.niche ?? "other"}
                     city={
                       focusCurrent
@@ -2361,12 +2374,13 @@ export default function LeadDashboardClient({
                         const isStarred = starredIds.has(lead.id);
                         const nicheMeta = getNicheMeta(niche);
                         const telUrl = buildTelUrl(lead.phone, lead.whatsappPhone);
+                        const serialNumber = index + 1;
+                        const serialCode = `#${String(serialNumber).padStart(2, "0")}`;
                         const serialName = buildSequentialContactName(
                           lead.title,
                           effectiveLocation,
-                          index + 1
+                          serialNumber
                         );
-                        const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
                         const override = leadTemplateOverrides[lead.id];
                         const hasOverride = Boolean(override);
                         const outreachResolution = resolveLeadOutreach(
@@ -2389,43 +2403,19 @@ export default function LeadDashboardClient({
                             }}
                             className="lead-row group flex cursor-pointer flex-col gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
                           >
-                            {/* Line 1: Avatar + Business Name + Category / QR Badge + Star */}
+                            {/* Line 1: Serial Badge + Business Name + Category / QR Badge + Star */}
                             <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] font-mono text-xs font-bold text-[#1D1E22]">
-                                {monogram}
+                              <div
+                                className="mt-0.5 flex h-9 min-w-[38px] shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] px-1.5 font-mono text-xs font-bold tabular-nums text-[#1D1E22] sm:mt-0"
+                                title={serialName}
+                              >
+                                {serialCode}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                    <p className="truncate text-sm font-semibold text-[#1D1E22]">
-                                      {lead.title}
-                                    </p>
-                                    <span
-                                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
-                                    >
-                                      {nicheMeta.shortLabel}
-                                    </span>
-                                    <span
-                                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                        outreachSignal === "Menu & Review QR"
-                                          ? "border-[#F2E6CA] bg-[#FFFBEB] text-[#92400E]"
-                                          : "border-[#E0E7FF] bg-[#EEF2FF] text-[#3730A3]"
-                                      }`}
-                                      title={`Auto outreach mode: ${outreachSignal}`}
-                                    >
-                                      {outreachSignal}
-                                    </span>
-                                    {hasOverride && (
-                                      <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
-                                        Overridden
-                                      </span>
-                                    )}
-                                    {isFollowDue && (
-                                      <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
-                                        48h Due
-                                      </span>
-                                    )}
-                                  </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="truncate text-sm font-semibold text-[#1D1E22]">
+                                    {lead.title}
+                                  </p>
 
                                   <button
                                     type="button"
@@ -2444,14 +2434,42 @@ export default function LeadDashboardClient({
                                   </button>
                                 </div>
 
-                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
-                                  <span className="truncate">{serialName}</span>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
+                                  >
+                                    {nicheMeta.shortLabel}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                      outreachSignal === "Menu & Review QR"
+                                        ? "border-[#F2E6CA] bg-[#FFFBEB] text-[#92400E]"
+                                        : "border-[#E0E7FF] bg-[#EEF2FF] text-[#3730A3]"
+                                    }`}
+                                    title={`Auto outreach mode: ${outreachSignal}`}
+                                  >
+                                    {outreachSignal}
+                                  </span>
+                                  {hasOverride && (
+                                    <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                      Overridden
+                                    </span>
+                                  )}
+                                  {isFollowDue && (
+                                    <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                      48h Due
+                                    </span>
+                                  )}
                                   {typeof lead.rating === "number" && (
-                                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono font-semibold tabular-nums text-amber-600">
+                                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-600">
                                       <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                                       {lead.rating.toFixed(1)}
                                     </span>
                                   )}
+                                </div>
+
+                                <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                                  {serialName}
                                 </div>
                               </div>
                             </div>

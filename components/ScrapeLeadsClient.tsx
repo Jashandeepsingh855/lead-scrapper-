@@ -385,7 +385,8 @@ export default function ScrapeLeadsClient({
     const batchIdSet = activeBatch ? new Set(activeBatch.leadIds) : null;
     const q = searchFilter.trim().toLowerCase();
 
-    const rows = crmLeads
+    const batchRows = crmLeads
+      .filter((crm) => !batchIdSet || batchIdSet.has(crm.id))
       .map((crm) => {
         const scraped = crmToScrapedLead(crm);
         const nicheCategory = classifyNiche(
@@ -394,32 +395,9 @@ export default function ScrapeLeadsClient({
           `${crm.niche} ${crm.city}`
         );
         return { crm, scraped, nicheCategory, opportunity: computeOpportunity(scraped) };
-      })
-      .filter(({ crm, scraped, nicheCategory }) => {
-        if (batchIdSet && !batchIdSet.has(crm.id)) return false;
-        if (cityFilter !== "all" && crm.city.trim().toLowerCase() !== cityFilter.toLowerCase()) {
-          return false;
-        }
-        if (nicheFilter !== "all" && nicheCategory !== nicheFilter) return false;
-
-        if (statusFilter === "pending" && crm.msg_sent) return false;
-        if (statusFilter === "msg_sent" && !crm.msg_sent) return false;
-        if (statusFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
-        if (statusFilter === "replied" && !crm.replied) return false;
-        if (statusFilter === "demo_sent" && !crm.demo_sent) return false;
-        if (statusFilter === "delivered" && !crm.delivered) return false;
-
-        if (!q) return true;
-        return (
-          crm.business_name.toLowerCase().includes(q) ||
-          crm.city.toLowerCase().includes(q) ||
-          crm.niche.toLowerCase().includes(q) ||
-          scraped.phone.toLowerCase().includes(q) ||
-          crm.notes.toLowerCase().includes(q)
-        );
       });
 
-    rows.sort((a, b) => {
+    batchRows.sort((a, b) => {
       if (sortBy === "business_name") {
         return a.crm.business_name.localeCompare(b.crm.business_name);
       }
@@ -434,7 +412,35 @@ export default function ScrapeLeadsClient({
       return tb.localeCompare(ta);
     });
 
-    return rows;
+    return batchRows
+      .map((item, idx) => ({ ...item, serialNumber: idx + 1 }))
+      .filter(({ crm, scraped, nicheCategory, serialNumber }) => {
+        if (cityFilter !== "all" && crm.city.trim().toLowerCase() !== cityFilter.toLowerCase()) {
+          return false;
+        }
+        if (nicheFilter !== "all" && nicheCategory !== nicheFilter) return false;
+
+        if (statusFilter === "pending" && crm.msg_sent) return false;
+        if (statusFilter === "msg_sent" && !crm.msg_sent) return false;
+        if (statusFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
+        if (statusFilter === "replied" && !crm.replied) return false;
+        if (statusFilter === "demo_sent" && !crm.demo_sent) return false;
+        if (statusFilter === "delivered" && !crm.delivered) return false;
+
+        if (!q) return true;
+        const paddedSerial = `#${String(serialNumber).padStart(2, "0")}`;
+        const rawSerial = `#${serialNumber}`;
+        return (
+          paddedSerial.includes(q) ||
+          rawSerial.includes(q) ||
+          String(serialNumber) === q ||
+          crm.business_name.toLowerCase().includes(q) ||
+          crm.city.toLowerCase().includes(q) ||
+          crm.niche.toLowerCase().includes(q) ||
+          scraped.phone.toLowerCase().includes(q) ||
+          crm.notes.toLowerCase().includes(q)
+        );
+      });
   }, [crmLeads, activeBatch, searchFilter, cityFilter, nicheFilter, statusFilter, sortBy, nowMs]);
 
   function flashSync(text: string) {
@@ -1602,7 +1608,7 @@ export default function ScrapeLeadsClient({
               </div>
             ) : (
               <div className="divide-y divide-[#F3F4F6]">
-                {visibleLeads.map(({ crm, scraped, nicheCategory, opportunity }) => {
+                {visibleLeads.map(({ crm, scraped, nicheCategory, opportunity, serialNumber }) => {
                   const nicheMeta = getNicheMeta(nicheCategory);
                   const override = leadTemplateOverrides[crm.id];
                   const resolvedCold = resolveLeadOutreach(
@@ -1613,7 +1619,12 @@ export default function ScrapeLeadsClient({
                   );
                   const isCalled = calledIds.has(crm.id);
                   const telUrl = buildTelUrl(scraped.phone, scraped.whatsappPhone);
-                  const monogram = crm.business_name.trim().slice(0, 2).toUpperCase() || "LD";
+                  const serialCode = `#${String(serialNumber).padStart(2, "0")}`;
+                  const serialName = buildSequentialContactName(
+                    crm.business_name,
+                    crm.city || "Local",
+                    serialNumber
+                  );
 
                   return (
                     <div
@@ -1624,15 +1635,18 @@ export default function ScrapeLeadsClient({
                       }}
                       className="flex cursor-pointer flex-col gap-3 rounded-xl px-2.5 py-3 transition hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] font-mono text-xs font-bold text-[#1D1E22]">
-                          {monogram}
+                      <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+                        <div
+                          className="mt-0.5 flex h-9 min-w-[38px] shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] px-1.5 font-mono text-xs font-bold tabular-nums text-[#1D1E22] sm:mt-0"
+                          title={serialName}
+                        >
+                          {serialCode}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="truncate text-sm font-semibold text-[#1D1E22]">
-                              {crm.business_name}
-                            </p>
+                          <p className="truncate text-sm font-semibold text-[#1D1E22]">
+                            {crm.business_name}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
                               className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
                             >
@@ -1658,7 +1672,7 @@ export default function ScrapeLeadsClient({
                               </span>
                             )}
                           </div>
-                          <p className="truncate text-[11px] text-slate-400">
+                          <p className="mt-0.5 truncate text-[11px] text-slate-400">
                             {override
                               ? `Template Override Active (${resolvedCold.offerLabel})`
                               : nicheCategory === "hospitality"
@@ -1777,7 +1791,7 @@ export default function ScrapeLeadsClient({
               ? buildSequentialContactName(
                   selectedCrmLead.business_name,
                   selectedCrmLead.city || "Local",
-                  1
+                  visibleLeads.find((v) => v.crm.id === selectedCrmLead.id)?.serialNumber ?? 1
                 )
               : ""
           }

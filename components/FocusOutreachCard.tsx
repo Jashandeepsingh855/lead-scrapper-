@@ -37,6 +37,7 @@ import {
 
 interface FocusOutreachCardProps {
   lead: ScrapedLead | null;
+  serialNumber?: number;
   niche: NicheCategory;
   city: string;
   crm?: CRMLead;
@@ -65,6 +66,7 @@ interface FocusOutreachCardProps {
 
 export default function FocusOutreachCard({
   lead,
+  serialNumber,
   niche,
   city,
   offerConfig,
@@ -270,6 +272,11 @@ export default function FocusOutreachCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
+              {typeof serialNumber === "number" && (
+                <span className="rounded-full bg-[#CEDCEB] px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#1D1E22]">
+                  #{String(serialNumber).padStart(2, "0")}
+                </span>
+              )}
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
               >

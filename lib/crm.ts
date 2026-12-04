@@ -135,6 +135,27 @@ export function clearCachedLeadState(): void {
   } catch {}
 }
 
+let clientBooted = false;
+
+export function isClientBooted(): boolean {
+  return clientBooted;
+}
+
+export function markClientBooted(): void {
+  clientBooted = true;
+}
+
+export function readCachedJson<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 /** Convert a ScrapedLead into a full CRMLead ready for WhatsApp send and Supabase sync */
 export function scrapedToCRMLead(
   lead: ScrapedLead,

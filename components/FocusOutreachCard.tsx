@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -93,20 +93,32 @@ export default function FocusOutreachCard({
   const [editedPitchById, setEditedPitchById] = useState<Record<string, string>>({});
 
   const nicheMeta = getNicheMeta(niche);
-  const resolved = resolveLeadOutreach(niche, offerConfig, "cold", templateOverride);
-  const demoUrl = lead
-    ? buildLeadDemoLink(resolved.demoBaseUrl, niche, lead.title, city, nicheMeta.label)
-    : "";
-  const autoPitch = lead
-    ? renderPitchMessage(resolved.template, lead.title, city, lead, demoUrl, {
-        upiId: offerConfig.upiId,
-      })
-    : "";
+  const resolved = useMemo(
+    () => resolveLeadOutreach(niche, offerConfig, "cold", templateOverride),
+    [niche, offerConfig, templateOverride]
+  );
+  const autoPitch = useMemo(() => {
+    if (!lead) return "";
+    const demoUrl = buildLeadDemoLink(
+      resolved.demoBaseUrl,
+      niche,
+      lead.title,
+      city,
+      nicheMeta.label
+    );
+    return renderPitchMessage(resolved.template, lead.title, city, lead, demoUrl, {
+      upiId: offerConfig.upiId,
+    });
+  }, [lead, resolved, niche, city, nicheMeta.label, offerConfig.upiId]);
 
   const activePitch = lead ? editedPitchById[lead.id] ?? autoPitch : "";
-  const phoneInfo = lead
-    ? inspectIndianPhone(lead.phone, lead.whatsappPhone)
-    : { formatted: "", waDigits: "", isLandline: false };
+  const phoneInfo = useMemo(
+    () =>
+      lead
+        ? inspectIndianPhone(lead.phone, lead.whatsappPhone)
+        : { formatted: "", waDigits: "", isLandline: false },
+    [lead]
+  );
   const waUrl = lead
     ? buildWhatsAppUniversalUrl(phoneInfo.waDigits || lead.whatsappPhone || lead.phone, activePitch)
     : "";
@@ -187,6 +199,7 @@ export default function FocusOutreachCard({
           </button>
           <Link
             href="/scrape"
+            prefetch={true}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
           >
             <Compass className="h-3.5 w-3.5 text-[#F7D774]" />

@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
   BarChart3,
   Bell,
@@ -79,13 +79,17 @@ import {
   clearCachedLeadState,
   exportCSV,
   filterByStatus,
+  isClientBooted,
+  markClientBooted,
+  readCachedJson,
   scrapedToCRM,
   sortByLastUpdated,
 } from "@/lib/crm";
 import {
   deleteAllLeadsFromSupabase,
   fetchLeadsFromSupabase,
-  getCurrentUser,
+  getCachedMemoryLeads,
+  getCachedMemorySettings,
   isSupabaseConfigured,
   loadAgencySettingsFromSupabase,
   saveAgencySettingsToSupabase,
@@ -95,15 +99,25 @@ import {
   upsertSingleLeadToSupabase,
   type SupabaseAuthUser,
 } from "@/lib/supabase";
-import CRMTable from "@/components/CRMTable";
 import FocusOutreachCard from "@/components/FocusOutreachCard";
-import LeadDrawer from "@/components/LeadDrawer";
-import OfferSettingsDrawer from "@/components/OfferSettingsDrawer";
-import {
-  AndroidGuideModal,
-  KeyPoolModal,
-  ScrapeModal,
-} from "@/components/DashboardModals";
+
+const CRMTable = dynamic(() => import("@/components/CRMTable"), { ssr: false });
+const LeadDrawer = dynamic(() => import("@/components/LeadDrawer"), { ssr: false });
+const OfferSettingsDrawer = dynamic(() => import("@/components/OfferSettingsDrawer"), {
+  ssr: false,
+});
+const ScrapeModal = dynamic(
+  () => import("@/components/DashboardModals").then((m) => m.ScrapeModal),
+  { ssr: false }
+);
+const KeyPoolModal = dynamic(
+  () => import("@/components/DashboardModals").then((m) => m.KeyPoolModal),
+  { ssr: false }
+);
+const AndroidGuideModal = dynamic(
+  () => import("@/components/DashboardModals").then((m) => m.AndroidGuideModal),
+  { ssr: false }
+);
 
 const DEFAULT_PITCH_TEMPLATE = `Hi {business_name} team! Came across your listing in {location} on Google Maps. Quick question — are you looking to bring in more local customers this month?`;
 
@@ -153,23 +167,55 @@ export default function LeadDashboardClient({
   // Supabase Auth State
   const [authUser, setAuthUser] = useState<SupabaseAuthUser | null>(null);
 
-  // Scraper, Offer & Pitch State
-  const [searchQuery, setSearchQuery] = useState("");
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  // Scraper, Offer & Pitch State (0ms cache-first on client route transitions)
+  const [searchQuery, setSearchQuery] = useState(() =>
+    isClientBooted() && typeof window !== "undefined"
+      ? localStorage.getItem("leadflow_last_query") || ""
+      : ""
+  );
+  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+    isClientBooted() ? readCachedJson<string[]>("leadflow_recent_searches", []) : []
+  );
   const [selectedScrapeNiche, setSelectedScrapeNiche] = useState<NicheFilter>("all");
   const [maxResults, setMaxResults] = useState<number>(20);
   const [locationOverride, setLocationOverride] = useState<string>("");
-  const [pitchTemplate, setPitchTemplate] = useState<string>(DEFAULT_PITCH_TEMPLATE);
-  const [offerConfig, setOfferConfig] = useState<OfferSettingsConfig>(DEFAULT_OFFER_CONFIG);
-  const [dailyLimit, setDailyLimit] = useState<number>(20);
-  const [batchSize, setBatchSize] = useState<number>(5);
-  const [leads, setLeads] = useState<ScrapedLead[]>([]);
-  const [scrapeStats, setScrapeStats] = useState<{ totalRaw: number; filteredOut: number } | null>(null);
+  const [pitchTemplate, setPitchTemplate] = useState<string>(() => {
+    if (!isClientBooted() || typeof window === "undefined") return DEFAULT_PITCH_TEMPLATE;
+    const saved = localStorage.getItem("leadflow_pitch_template");
+    return saved && saved.trim() && !saved.includes("Came across your place on Google Maps")
+      ? saved
+      : DEFAULT_PITCH_TEMPLATE;
+  });
+  const [offerConfig, setOfferConfig] = useState<OfferSettingsConfig>(() =>
+    isClientBooted()
+      ? getCachedMemorySettings()?.config ?? loadOfferSettings()
+      : DEFAULT_OFFER_CONFIG
+  );
+  const [dailyLimit, setDailyLimit] = useState<number>(() =>
+    isClientBooted() ? getCachedMemorySettings()?.dailyLimit ?? 20 : 20
+  );
+  const [batchSize, setBatchSize] = useState<number>(() =>
+    isClientBooted() ? getCachedMemorySettings()?.batchSize ?? 5 : 5
+  );
+  const [leads, setLeads] = useState<ScrapedLead[]>(() =>
+    isClientBooted() ? readCachedJson<ScrapedLead[]>("leadflow_saved_leads", []) : []
+  );
+  const [scrapeStats, setScrapeStats] = useState<{ totalRaw: number; filteredOut: number } | null>(
+    () =>
+      isClientBooted()
+        ? readCachedJson<{ totalRaw: number; filteredOut: number } | null>(
+            "leadflow_saved_stats",
+            null
+          )
+        : null
+  );
   const [isScraping, setIsScraping] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Key Pool State
-  const [customKeys, setCustomKeys] = useState<string[]>([]);
+  const [customKeys, setCustomKeys] = useState<string[]>(() =>
+    isClientBooted() ? readCachedJson<string[]>("leadflow_apify_keys", []) : []
+  );
   const [keyInputText, setKeyInputText] = useState("");
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null);
   const [isValidatingKey, setIsValidatingKey] = useState(false);
@@ -182,7 +228,11 @@ export default function LeadDashboardClient({
   } | null>(null);
 
   // CRM & Supabase Sync State
-  const [crmLeads, setCrmLeads] = useState<CRMLead[]>([]);
+  const [crmLeads, setCrmLeads] = useState<CRMLead[]>(() =>
+    isClientBooted()
+      ? getCachedMemoryLeads() ?? readCachedJson<CRMLead[]>("leadflow_crm_leads", [])
+      : []
+  );
   const [crmCityFilter, setCrmCityFilter] = useState<string>("all");
   const [crmStatusFilter, setCrmStatusFilter] = useState<CRMStatusFilter>("all");
   const [crmSearch, setCrmSearch] = useState<string>("");
@@ -200,7 +250,9 @@ export default function LeadDashboardClient({
   const [sortByOpportunity, setSortByOpportunity] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const LEADS_PER_PAGE = 10;
-  const [queueViewMode, setQueueViewMode] = useState<"focus" | "list">("list");
+  const [queueViewMode, setQueueViewMode] = useState<"focus" | "list">(() =>
+    isClientBooted() && typeof window !== "undefined" && window.innerWidth < 768 ? "focus" : "list"
+  );
   const [focusSkippedIds, setFocusSkippedIds] = useState<Set<string>>(new Set());
   const [focusUndoStack, setFocusUndoStack] = useState<
     Array<
@@ -210,20 +262,37 @@ export default function LeadDashboardClient({
   >([]);
   const [focusCopiedId, setFocusCopiedId] = useState<string | null>(null);
   const [scrapeToast, setScrapeToast] = useState<string | null>(null);
-  const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
-  const [calledIds, setCalledIds] = useState<Set<string>>(new Set());
-  const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
-  const [leadNicheOverrides, setLeadNicheOverrides] = useState<Record<string, NicheCategory>>({});
+  const [openedIds, setOpenedIds] = useState<Set<string>>(() =>
+    isClientBooted() ? new Set(readCachedJson<string[]>("leadflow_opened_ids", [])) : new Set()
+  );
+  const [calledIds, setCalledIds] = useState<Set<string>>(() =>
+    isClientBooted() ? new Set(readCachedJson<string[]>("leadflow_called_ids", [])) : new Set()
+  );
+  const [starredIds, setStarredIds] = useState<Set<string>>(() =>
+    isClientBooted() ? new Set(readCachedJson<string[]>("leadflow_starred_ids", [])) : new Set()
+  );
+  const [leadNicheOverrides, setLeadNicheOverrides] = useState<Record<string, NicheCategory>>(() =>
+    isClientBooted()
+      ? readCachedJson<Record<string, NicheCategory>>("leadflow_niche_overrides", {})
+      : {}
+  );
   const [leadTemplateOverrides, setLeadTemplateOverrides] = useState<
     Record<string, LeadTemplateOverride>
-  >({});
+  >(() =>
+    isClientBooted()
+      ? readCachedJson<Record<string, LeadTemplateOverride>>(
+          "leadflow_template_overrides_v1",
+          {}
+        )
+      : {}
+  );
   const [openDrawerInOverride, setOpenDrawerInOverride] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadSuccessPlatform, setDownloadSuccessPlatform] = useState<VcfPlatform | null>(null);
   const [confirmResetAllData, setConfirmResetAllData] = useState(false);
   const [isResettingAllData, setIsResettingAllData] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
-  const [nowMs, setNowMs] = useState(0);
+  const [isMounted, setIsMounted] = useState(() => isClientBooted());
+  const [nowMs, setNowMs] = useState(() => (isClientBooted() ? Date.now() : 0));
 
   const bentoGridRef = useRef<HTMLDivElement>(null);
 
@@ -232,9 +301,11 @@ export default function LeadDashboardClient({
     setTimeout(() => setSyncPulse(false), 1800);
   }, []);
 
-  // Safe client hydration on mount (prevents SSR hydration mismatch)
+  // Safe client hydration on cold boot (0ms synchronous cache on subsequent route switches)
   useEffect(() => {
+    if (isClientBooted()) return;
     const id = requestAnimationFrame(() => {
+      markClientBooted();
       setIsMounted(true);
       setNowMs(Date.now());
       if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -265,10 +336,15 @@ export default function LeadDashboardClient({
           if (Array.isArray(parsed) && parsed.length > 0) setCustomKeys(parsed);
         }
 
-        const savedCrm = localStorage.getItem("leadflow_crm_leads");
-        if (savedCrm) {
-          const parsed = JSON.parse(savedCrm);
-          if (Array.isArray(parsed) && parsed.length > 0) setCrmLeads(parsed);
+        const memCrm = getCachedMemoryLeads();
+        if (memCrm && memCrm.length > 0) {
+          setCrmLeads(memCrm);
+        } else {
+          const savedCrm = localStorage.getItem("leadflow_crm_leads");
+          if (savedCrm) {
+            const parsed = JSON.parse(savedCrm);
+            if (Array.isArray(parsed) && parsed.length > 0) setCrmLeads(parsed);
+          }
         }
 
         const savedOpened = localStorage.getItem("leadflow_opened_ids");
@@ -310,7 +386,7 @@ export default function LeadDashboardClient({
           if (parsed && typeof parsed === "object") setLeadTemplateOverrides(parsed);
         }
 
-        setOfferConfig(loadOfferSettings());
+        setOfferConfig(getCachedMemorySettings()?.config ?? loadOfferSettings());
       } catch {}
     });
     return () => cancelAnimationFrame(id);
@@ -414,20 +490,16 @@ export default function LeadDashboardClient({
       return;
     }
 
+    // initialUser was already verified by requirePageUser() on the server;
+    // start background revalidation immediately without waiting for another auth waterfall.
     let active = true;
-    getCurrentUser().then((user) => {
-      if (!active) return;
-      setAuthUser(user);
-      if (user) {
-        hydrateSupabaseWorkspace();
-      } else {
-        router.replace("/login");
-      }
+    Promise.resolve().then(() => {
+      if (active) void hydrateSupabaseWorkspace();
     });
 
     const unsubscribe = subscribeAuthChanges((event, user) => {
       setAuthUser(user);
-      if (user && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED")) {
+      if (user && (event === "TOKEN_REFRESHED" || (event === "SIGNED_IN" && user.id !== initialUser.id))) {
         hydrateSupabaseWorkspace();
       } else if (event === "SIGNED_OUT") {
         setCrmLeads([]);
@@ -440,7 +512,7 @@ export default function LeadDashboardClient({
       active = false;
       unsubscribe();
     };
-  }, [hydrateSupabaseWorkspace, router]);
+  }, [hydrateSupabaseWorkspace, initialUser.id, router]);
 
   async function handleSignOut() {
     await signOutUser();
@@ -463,31 +535,20 @@ export default function LeadDashboardClient({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // GSAP Staggered Entrance for Bento Cards & Lead Rows
+  // Subtle entrance only on initial cold boot (0ms instant switch afterward)
+  const hasAnimatedOverviewRef = useRef(isClientBooted());
   useEffect(() => {
-    if (!isMounted || navView !== "overview") return;
-    gsap.registerPlugin(ScrollTrigger);
+    if (!isMounted || navView !== "overview" || hasAnimatedOverviewRef.current) return;
+    hasAnimatedOverviewRef.current = true;
     const ctx = gsap.context(() => {
       gsap.fromTo(
         ".bento-card",
-        { y: 18, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.45, stagger: 0.05, ease: "power3.out", clearProps: "transform" }
-      );
-      gsap.fromTo(
-        ".lead-row",
-        { y: 12, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 0.35,
-          stagger: { each: 0.035, amount: 0.35 },
-          ease: "power3.out",
-          clearProps: "transform",
-        }
+        { y: 10, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.25, stagger: 0.04, ease: "power2.out", clearProps: "transform" }
       );
     }, bentoGridRef);
     return () => ctx.revert();
-  }, [isMounted, navView, leads.length, overviewFilter, nicheFilter, sortByOpportunity, currentPage]);
+  }, [isMounted, navView]);
 
   // Derived Location
   const autoDetectedLocation = useMemo(() => extractLocationFromQuery(searchQuery), [searchQuery]);
@@ -1176,7 +1237,7 @@ export default function LeadDashboardClient({
   }
 
   async function handleManualSync() {
-    if (isSupabaseConfigured && !authUser) {
+    if (isSupabaseConfigured && !authUser && !initialUser.id) {
       router.replace("/login");
       return;
     }
@@ -1187,7 +1248,7 @@ export default function LeadDashboardClient({
         setSyncStatus("Add Supabase key in .env.local");
         return;
       }
-      const sbLeads = await fetchLeadsFromSupabase();
+      const sbLeads = await fetchLeadsFromSupabase({ force: true });
       if (!sbLeads) throw new Error("Could not reach Supabase");
       applySyncedSupabaseLeads(sbLeads);
       triggerSyncPulse();
@@ -1448,6 +1509,7 @@ export default function LeadDashboardClient({
                   <div className="flex items-center gap-2 lg:hidden">
                     <Link
                       href="/scrape"
+                      prefetch={true}
                       className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-[#1D1E22] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition active:scale-[0.98]"
                     >
                       <Plus className="h-3.5 w-3.5 text-[#F7D774]" />
@@ -1504,6 +1566,7 @@ export default function LeadDashboardClient({
 
                   <Link
                     href="/scrape"
+                    prefetch={true}
                     className="mx-3 flex items-center justify-between gap-2.5 rounded-xl px-4 py-2.5 text-left text-[13px] font-medium text-slate-500 transition-all hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
                   >
                     <span className="flex items-center gap-3">
@@ -1635,6 +1698,7 @@ export default function LeadDashboardClient({
                           })}
                           <Link
                             href="/scrape"
+                            prefetch={true}
                             onClick={() => setMobileNavOpen(false)}
                             className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-[#FAF4E6] px-3.5 py-2.5 text-xs font-bold text-[#1D1E22] ring-1 ring-[#F2E6CA]"
                           >
@@ -1695,6 +1759,7 @@ export default function LeadDashboardClient({
             </p>
             <Link
               href="/scrape"
+              prefetch={true}
               className="mt-3.5 w-full cursor-pointer rounded-full bg-[#222428] px-4 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
             >
               Scrape New Leads
@@ -3016,18 +3081,18 @@ export default function LeadDashboardClient({
                 onClick={handleManualSync}
                 disabled={isSyncingDb}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs transition hover:bg-[#FAFBFB]"
-                title={authUser ? "Click to sync with Supabase" : "Click to sign in"}
+                title={authUser || initialUser.id ? "Click to sync with Supabase" : "Click to sign in"}
               >
                 <CheckCircle2
                   className={`h-3.5 w-3.5 ${
-                    authUser ? "text-emerald-500" : "text-amber-500"
+                    authUser || initialUser.id ? "text-emerald-500" : "text-amber-500"
                   }`}
                 />
                 <span className="max-w-[140px] truncate">
                   {syncStatus ||
                     (isSyncingDb
                       ? "Syncing..."
-                      : authUser
+                      : authUser || initialUser.id
                       ? "Cloud Synced"
                       : isSupabaseConfigured
                       ? "Sign In to Sync"
@@ -3155,101 +3220,111 @@ export default function LeadDashboardClient({
       </aside>
       </div>
 
-      {/* INTERACTIVE PITCH & DETAILS DRAWER */}
-      <LeadDrawer
-        key={`${selectedLead?.id ?? "none"}-${openDrawerInOverride ? "ovr" : "auto"}`}
-        lead={selectedLead}
-        serialName={selectedLeadSerial}
-        nicheCategory={selectedLead ? getLeadNiche(selectedLead) : "other"}
-        crmLead={selectedLeadCrm}
-        location={effectiveLocation}
-        offerConfig={offerConfig}
-        templateOverride={selectedLead ? leadTemplateOverrides[selectedLead.id] : undefined}
-        initialOverrideOpen={openDrawerInOverride}
-        isStarred={selectedLead ? starredIds.has(selectedLead.id) : false}
-        isCalled={selectedLead ? calledIds.has(selectedLead.id) : false}
-        isFollowUpDueLead={selectedLead ? isFollowUpDue(selectedLeadCrm, nowMs) : false}
-        onToggleStar={toggleStar}
-        onDirectCall={handleDirectCall}
-        onSetTemplateOverride={(leadId, nextOverride) => {
-          setLeadTemplateOverrides((prev) => {
-            const copy = { ...prev };
-            if (!nextOverride) delete copy[leadId];
-            else copy[leadId] = nextOverride;
-            return copy;
-          });
-        }}
-        onClose={() => {
-          setSelectedLead(null);
-          setOpenDrawerInOverride(false);
-        }}
-        onToggleStage={handleToggleStage}
-        onSaveNotes={handleSaveNotes}
-        onSendWhatsApp={handleSendWhatsApp}
-        onSendQuote={handleSendQuote}
-      />
+      {/* INTERACTIVE PITCH & DETAILS DRAWER (Lazy loaded only when opened) */}
+      {Boolean(selectedLead) && (
+        <LeadDrawer
+          key={`${selectedLead?.id ?? "none"}-${openDrawerInOverride ? "ovr" : "auto"}`}
+          lead={selectedLead}
+          serialName={selectedLeadSerial}
+          nicheCategory={selectedLead ? getLeadNiche(selectedLead) : "other"}
+          crmLead={selectedLeadCrm}
+          location={effectiveLocation}
+          offerConfig={offerConfig}
+          templateOverride={selectedLead ? leadTemplateOverrides[selectedLead.id] : undefined}
+          initialOverrideOpen={openDrawerInOverride}
+          isStarred={selectedLead ? starredIds.has(selectedLead.id) : false}
+          isCalled={selectedLead ? calledIds.has(selectedLead.id) : false}
+          isFollowUpDueLead={selectedLead ? isFollowUpDue(selectedLeadCrm, nowMs) : false}
+          onToggleStar={toggleStar}
+          onDirectCall={handleDirectCall}
+          onSetTemplateOverride={(leadId, nextOverride) => {
+            setLeadTemplateOverrides((prev) => {
+              const copy = { ...prev };
+              if (!nextOverride) delete copy[leadId];
+              else copy[leadId] = nextOverride;
+              return copy;
+            });
+          }}
+          onClose={() => {
+            setSelectedLead(null);
+            setOpenDrawerInOverride(false);
+          }}
+          onToggleStage={handleToggleStage}
+          onSaveNotes={handleSaveNotes}
+          onSendWhatsApp={handleSendWhatsApp}
+          onSendQuote={handleSendQuote}
+        />
+      )}
 
-      {/* OFFER & PITCH SETTINGS DRAWER */}
-      <OfferSettingsDrawer
-        open={isOfferDrawerOpen}
-        onClose={() => setIsOfferDrawerOpen(false)}
-        config={offerConfig}
-        dailyLimit={dailyLimit}
-        batchSize={batchSize}
-        onChange={(next) => {
-          setOfferConfig(next);
-          saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
-            if (r.ok) triggerSyncPulse();
-          });
-        }}
-        onBatchSettingsChange={(nextDaily, nextBatch) => {
-          setDailyLimit(nextDaily);
-          setBatchSize(nextBatch);
-          saveAgencySettingsToSupabase(offerConfig, nextDaily, nextBatch).then((r) => {
-            if (r.ok) triggerSyncPulse();
-          });
-        }}
-      />
+      {/* OFFER & PITCH SETTINGS DRAWER (Lazy loaded only when opened) */}
+      {isOfferDrawerOpen && (
+        <OfferSettingsDrawer
+          open={isOfferDrawerOpen}
+          onClose={() => setIsOfferDrawerOpen(false)}
+          config={offerConfig}
+          dailyLimit={dailyLimit}
+          batchSize={batchSize}
+          onChange={(next) => {
+            setOfferConfig(next);
+            saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
+              if (r.ok) triggerSyncPulse();
+            });
+          }}
+          onBatchSettingsChange={(nextDaily, nextBatch) => {
+            setDailyLimit(nextDaily);
+            setBatchSize(nextBatch);
+            saveAgencySettingsToSupabase(offerConfig, nextDaily, nextBatch).then((r) => {
+              if (r.ok) triggerSyncPulse();
+            });
+          }}
+        />
+      )}
 
-      {/* MODALS */}
-      <ScrapeModal
-        open={isScrapeModalOpen}
-        onClose={() => setIsScrapeModalOpen(false)}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        recentSearches={recentSearches}
-        selectedScrapeNiche={selectedScrapeNiche}
-        setSelectedScrapeNiche={setSelectedScrapeNiche}
-        maxResults={maxResults}
-        setMaxResults={setMaxResults}
-        effectiveLocation={effectiveLocation}
-        locationOverride={locationOverride}
-        setLocationOverride={setLocationOverride}
-        pitchTemplate={pitchTemplate}
-        setPitchTemplate={setPitchTemplate}
-        onInsertVariable={(t) =>
-          setPitchTemplate((prev) => (prev.includes(t) ? prev : `${prev.trim()} ${t}`))
-        }
-        isScraping={isScraping}
-        errorMessage={errorMessage}
-        onSubmit={handleRunScraper}
-        onOpenKeyModal={() => setIsKeyModalOpen(true)}
-        onOpenOfferSettings={() => setIsOfferDrawerOpen(true)}
-      />
+      {/* MODALS (Lazy loaded only when opened) */}
+      {isScrapeModalOpen && (
+        <ScrapeModal
+          open={isScrapeModalOpen}
+          onClose={() => setIsScrapeModalOpen(false)}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          recentSearches={recentSearches}
+          selectedScrapeNiche={selectedScrapeNiche}
+          setSelectedScrapeNiche={setSelectedScrapeNiche}
+          maxResults={maxResults}
+          setMaxResults={setMaxResults}
+          effectiveLocation={effectiveLocation}
+          locationOverride={locationOverride}
+          setLocationOverride={setLocationOverride}
+          pitchTemplate={pitchTemplate}
+          setPitchTemplate={setPitchTemplate}
+          onInsertVariable={(t) =>
+            setPitchTemplate((prev) => (prev.includes(t) ? prev : `${prev.trim()} ${t}`))
+          }
+          isScraping={isScraping}
+          errorMessage={errorMessage}
+          onSubmit={handleRunScraper}
+          onOpenKeyModal={() => setIsKeyModalOpen(true)}
+          onOpenOfferSettings={() => setIsOfferDrawerOpen(true)}
+        />
+      )}
 
-      <KeyPoolModal
-        open={isKeyModalOpen}
-        onClose={() => setIsKeyModalOpen(false)}
-        keyInputText={keyInputText}
-        setKeyInputText={setKeyInputText}
-        isValidatingKey={isValidatingKey}
-        keyValidationStatus={keyValidationStatus}
-        customKeys={customKeys}
-        onAddSingleKey={handleAddSingleKey}
-        onRemoveCustomKey={handleRemoveCustomKey}
-      />
+      {isKeyModalOpen && (
+        <KeyPoolModal
+          open={isKeyModalOpen}
+          onClose={() => setIsKeyModalOpen(false)}
+          keyInputText={keyInputText}
+          setKeyInputText={setKeyInputText}
+          isValidatingKey={isValidatingKey}
+          keyValidationStatus={keyValidationStatus}
+          customKeys={customKeys}
+          onAddSingleKey={handleAddSingleKey}
+          onRemoveCustomKey={handleRemoveCustomKey}
+        />
+      )}
 
-      <AndroidGuideModal open={showAndroidGuide} onClose={() => setShowAndroidGuide(false)} />
+      {showAndroidGuide && (
+        <AndroidGuideModal open={showAndroidGuide} onClose={() => setShowAndroidGuide(false)} />
+      )}
     </div>
   );
 }

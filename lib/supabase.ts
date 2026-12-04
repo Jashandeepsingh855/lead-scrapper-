@@ -16,6 +16,39 @@ export const supabase = createClient();
 
 export type SupabaseAuthUser = User;
 
+let cachedAuthUser: User | null = null;
+let cachedAuthUserAt = 0;
+let inFlightUserPromise: Promise<User | null> | null = null;
+
+let cachedLeads: CRMLead[] | null = null;
+let cachedLeadsAt = 0;
+let inFlightLeadsPromise: Promise<CRMLead[] | null> | null = null;
+
+let cachedSettings: {
+  config: OfferSettingsConfig;
+  dailyLimit: number;
+  batchSize: number;
+} | null = null;
+let cachedSettingsAt = 0;
+let inFlightSettingsPromise: Promise<{
+  config: OfferSettingsConfig;
+  dailyLimit: number;
+  batchSize: number;
+} | null> | null = null;
+
+export function getCachedMemoryLeads(): CRMLead[] | null {
+  return cachedLeads;
+}
+
+export function getCachedMemorySettings() {
+  return cachedSettings;
+}
+
+function invalidateLeadsMemoryCache() {
+  cachedLeads = null;
+  cachedLeadsAt = 0;
+}
+
 /** Sign in with email + password */
 export async function signInWithEmail(
   email: string,
@@ -39,18 +72,57 @@ export async function signInWithEmail(
 
 /** Sign out current user */
 export async function signOutUser(): Promise<void> {
+  cachedAuthUser = null;
+  cachedAuthUserAt = 0;
+  inFlightUserPromise = null;
+  invalidateLeadsMemoryCache();
+  inFlightLeadsPromise = null;
+  cachedSettings = null;
+  cachedSettingsAt = 0;
+  inFlightSettingsPromise = null;
   const client = createClient();
   if (!client) return;
   await client.auth.signOut();
 }
 
-/** Fetch current authenticated user safely */
+/** Fetch current authenticated user with short TTL & local session fast-path */
 export async function getCurrentUser(): Promise<User | null> {
   const client = createClient();
   if (!client) return null;
-  const { data, error } = await client.auth.getUser();
-  if (error || !data.user) return null;
-  return data.user;
+
+  const now = Date.now();
+  if (cachedAuthUser && now - cachedAuthUserAt < 30_000) {
+    return cachedAuthUser;
+  }
+  if (inFlightUserPromise) {
+    return inFlightUserPromise;
+  }
+
+  inFlightUserPromise = (async () => {
+    try {
+      // Fast local session check avoids extra auth round-trip on client route switches;
+      // Server Components (requirePageUser) and proxy.ts still validate via auth.getUser().
+      const { data: sessionData } = await client.auth.getSession();
+      if (sessionData.session?.user) {
+        cachedAuthUser = sessionData.session.user;
+        cachedAuthUserAt = Date.now();
+        return cachedAuthUser;
+      }
+
+      const { data, error } = await client.auth.getUser();
+      if (error || !data.user) {
+        cachedAuthUser = null;
+        return null;
+      }
+      cachedAuthUser = data.user;
+      cachedAuthUserAt = Date.now();
+      return data.user;
+    } finally {
+      inFlightUserPromise = null;
+    }
+  })();
+
+  return inFlightUserPromise;
 }
 
 /** Subscribe to Supabase auth state changes */
@@ -60,6 +132,13 @@ export function subscribeAuthChanges(
   const client = createClient();
   if (!client) return () => {};
   const { data } = client.auth.onAuthStateChange((event, session) => {
+    cachedAuthUser = session?.user ?? null;
+    cachedAuthUserAt = Date.now();
+    if (event === "SIGNED_OUT") {
+      invalidateLeadsMemoryCache();
+      cachedSettings = null;
+      cachedSettingsAt = 0;
+    }
     callback(event, session?.user ?? null);
   });
   return () => data.subscription.unsubscribe();
@@ -201,33 +280,58 @@ async function detectLeadsHasUserId(): Promise<boolean> {
   return true;
 }
 
-/** Fetch all leads belonging to the current signed-in user ordered newest first */
-export async function fetchLeadsFromSupabase(): Promise<CRMLead[] | null> {
+/** Fetch all leads belonging to the current signed-in user ordered newest first (coalesced) */
+export async function fetchLeadsFromSupabase(
+  options?: { force?: boolean }
+): Promise<CRMLead[] | null> {
   if (!supabase) return null;
-  const user = await getCurrentUser();
-  if (!user) return null;
+  const client = supabase;
 
-  if (await detectLeadsHasUserId()) {
-    const { data, error } = await supabase
-      .from("leads")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
-
-    if (!error && Array.isArray(data)) {
-      return (data as SupabaseLeadRow[]).map(rowToCRMLead);
-    }
-    if (!isSchemaColumnOrConflictError(error)) return null;
-    leadsHasUserIdColumn = false;
+  if (!options?.force && cachedLeads !== null && Date.now() - cachedLeadsAt < 2_500) {
+    return cachedLeads;
+  }
+  if (inFlightLeadsPromise) {
+    return inFlightLeadsPromise;
   }
 
-  const { data, error } = await supabase
-    .from("leads")
-    .select("*")
-    .order("created_at", { ascending: false });
+  inFlightLeadsPromise = (async () => {
+    try {
+      const user = await getCurrentUser();
+      if (!user) return null;
 
-  if (error || !Array.isArray(data)) return null;
-  return (data as SupabaseLeadRow[]).map(rowToCRMLead);
+      if (await detectLeadsHasUserId()) {
+        const { data, error } = await client
+          .from("leads")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          const rows = (data as SupabaseLeadRow[]).map(rowToCRMLead);
+          cachedLeads = rows;
+          cachedLeadsAt = Date.now();
+          return rows;
+        }
+        if (!isSchemaColumnOrConflictError(error)) return null;
+        leadsHasUserIdColumn = false;
+      }
+
+      const { data, error } = await client
+        .from("leads")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error || !Array.isArray(data)) return null;
+      const rows = (data as SupabaseLeadRow[]).map(rowToCRMLead);
+      cachedLeads = rows;
+      cachedLeadsAt = Date.now();
+      return rows;
+    } finally {
+      inFlightLeadsPromise = null;
+    }
+  })();
+
+  return inFlightLeadsPromise;
 }
 
 /** Batch insert newly scraped leads into Supabase, ignoring duplicates by normalized contact */
@@ -289,11 +393,13 @@ export async function upsertLeadsToSupabase(
       if (retry.error) {
         return { inserted: 0, skipped, error: retry.error.message };
       }
+      invalidateLeadsMemoryCache();
       return { inserted: legacyInsert.length, skipped };
     }
     return { inserted: 0, skipped, error: insertError.message };
   }
 
+  invalidateLeadsMemoryCache();
   return { inserted: toInsert.length, skipped };
 }
 
@@ -319,10 +425,12 @@ export async function upsertSingleLeadToSupabase(
         .from("leads")
         .upsert(legacyPayload, { onConflict: "contact" });
       if (retry.error) return { ok: false, error: retry.error.message };
+      invalidateLeadsMemoryCache();
       return { ok: true };
     }
     return { ok: false, error: error.message };
   }
+  invalidateLeadsMemoryCache();
   return { ok: true };
 }
 
@@ -347,6 +455,7 @@ export async function deleteLeadsFromSupabase(
     deleted += chunk.length;
   }
 
+  invalidateLeadsMemoryCache();
   return { deleted };
 }
 
@@ -365,95 +474,117 @@ export async function deleteAllLeadsFromSupabase(): Promise<{
     : await supabase.from("leads").delete().not("id", "is", null);
 
   if (error) return { ok: false, error: error.message };
+  cachedLeads = [];
+  cachedLeadsAt = Date.now();
   return { ok: true };
 }
 
-/** Load user agency settings from Supabase */
+/** Load user agency settings from Supabase (coalesced + cached) */
 export async function loadAgencySettingsFromSupabase(): Promise<{
   config: OfferSettingsConfig;
   dailyLimit: number;
   batchSize: number;
 } | null> {
   if (!supabase) return null;
-  const user = await getCurrentUser();
-  if (!user) return null;
+  const client = supabase;
 
-  let data: SupabaseAgencySettingsRow | null = null;
-  let error: { message?: string; code?: string; details?: string } | null = null;
+  if (cachedSettings && Date.now() - cachedSettingsAt < 30_000) {
+    return cachedSettings;
+  }
+  if (inFlightSettingsPromise) {
+    return inFlightSettingsPromise;
+  }
 
-  if (settingsHasUserIdColumn !== false) {
-    const res = await supabase
-      .from("agency_settings")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle();
-    data = res.data as SupabaseAgencySettingsRow | null;
-    error = res.error;
-    if (error && isSchemaColumnOrConflictError(error)) {
-      settingsHasUserIdColumn = false;
-    } else if (!error) {
-      settingsHasUserIdColumn = true;
+  inFlightSettingsPromise = (async () => {
+    try {
+      const user = await getCurrentUser();
+      if (!user) return null;
+
+      let data: SupabaseAgencySettingsRow | null = null;
+      let error: { message?: string; code?: string; details?: string } | null = null;
+
+      if (settingsHasUserIdColumn !== false) {
+        const res = await client
+          .from("agency_settings")
+          .select("*")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        data = res.data as SupabaseAgencySettingsRow | null;
+        error = res.error;
+        if (error && isSchemaColumnOrConflictError(error)) {
+          settingsHasUserIdColumn = false;
+        } else if (!error) {
+          settingsHasUserIdColumn = true;
+        }
+      }
+
+      if (settingsHasUserIdColumn === false) {
+        const res = await client.from("agency_settings").select("*").limit(1).maybeSingle();
+        data = res.data as SupabaseAgencySettingsRow | null;
+        error = res.error;
+      }
+
+      if (error || !data) return null;
+      const row = data;
+      const tpl = row.templates || {};
+
+      const parsed = {
+        dailyLimit: row.daily_limit || 20,
+        batchSize: row.batch_size || 5,
+        config: {
+          autoAttachMenuQr:
+            typeof tpl.autoAttachMenuQr === "boolean"
+              ? tpl.autoAttachMenuQr
+              : DEFAULT_OFFER_CONFIG.autoAttachMenuQr,
+          autoAttachSmartQr:
+            typeof tpl.autoAttachSmartQr === "boolean"
+              ? tpl.autoAttachSmartQr
+              : DEFAULT_OFFER_CONFIG.autoAttachSmartQr,
+          preferCustomNicheTemplate:
+            typeof tpl.preferCustomNicheTemplate === "boolean"
+              ? tpl.preferCustomNicheTemplate
+              : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
+          baseDemoUrl: row.base_demo_url || "",
+          menuQrUrl: typeof tpl.menuQrUrl === "string" ? tpl.menuQrUrl : "",
+          allInOneQrUrl: typeof tpl.allInOneQrUrl === "string" ? tpl.allInOneQrUrl : "",
+          menuQrImage: typeof tpl.menuQrImage === "string" ? tpl.menuQrImage : "",
+          allInOneQrImage: typeof tpl.allInOneQrImage === "string" ? tpl.allInOneQrImage : "",
+          categoryDemoUrls: {
+            ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
+            ...(tpl.categoryDemoUrls || {}),
+          },
+          upiId: row.upi_id || "",
+          quoteServices:
+            Array.isArray(row.pricing) && row.pricing.length > 0
+              ? row.pricing
+              : DEFAULT_QUOTE_SERVICES,
+          presetTemplates: {
+            ...DEFAULT_OFFER_CONFIG.presetTemplates,
+            ...(tpl.presetTemplates || {}),
+          },
+          nicheTemplates: {
+            ...DEFAULT_OFFER_CONFIG.nicheTemplates,
+            ...(tpl.nicheTemplates || {}),
+          },
+          categoryColdTemplates: {
+            ...DEFAULT_OFFER_CONFIG.categoryColdTemplates,
+            ...(tpl.categoryColdTemplates || {}),
+          },
+          followUpTemplates: {
+            ...DEFAULT_OFFER_CONFIG.followUpTemplates,
+            ...(tpl.followUpTemplates || {}),
+          },
+        },
+      };
+      cachedSettings = parsed;
+      cachedSettingsAt = Date.now();
+      return parsed;
+    } finally {
+      inFlightSettingsPromise = null;
     }
-  }
+  })();
 
-  if (settingsHasUserIdColumn === false) {
-    const res = await supabase.from("agency_settings").select("*").limit(1).maybeSingle();
-    data = res.data as SupabaseAgencySettingsRow | null;
-    error = res.error;
-  }
-
-  if (error || !data) return null;
-  const row = data;
-  const tpl = row.templates || {};
-
-  return {
-    dailyLimit: row.daily_limit || 20,
-    batchSize: row.batch_size || 5,
-    config: {
-      autoAttachMenuQr:
-        typeof tpl.autoAttachMenuQr === "boolean"
-          ? tpl.autoAttachMenuQr
-          : DEFAULT_OFFER_CONFIG.autoAttachMenuQr,
-      autoAttachSmartQr:
-        typeof tpl.autoAttachSmartQr === "boolean"
-          ? tpl.autoAttachSmartQr
-          : DEFAULT_OFFER_CONFIG.autoAttachSmartQr,
-      preferCustomNicheTemplate:
-        typeof tpl.preferCustomNicheTemplate === "boolean"
-          ? tpl.preferCustomNicheTemplate
-          : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
-      baseDemoUrl: row.base_demo_url || "",
-      menuQrUrl: typeof tpl.menuQrUrl === "string" ? tpl.menuQrUrl : "",
-      allInOneQrUrl: typeof tpl.allInOneQrUrl === "string" ? tpl.allInOneQrUrl : "",
-      menuQrImage: typeof tpl.menuQrImage === "string" ? tpl.menuQrImage : "",
-      allInOneQrImage: typeof tpl.allInOneQrImage === "string" ? tpl.allInOneQrImage : "",
-      categoryDemoUrls: {
-        ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
-        ...(tpl.categoryDemoUrls || {}),
-      },
-      upiId: row.upi_id || "",
-      quoteServices:
-        Array.isArray(row.pricing) && row.pricing.length > 0
-          ? row.pricing
-          : DEFAULT_QUOTE_SERVICES,
-      presetTemplates: {
-        ...DEFAULT_OFFER_CONFIG.presetTemplates,
-        ...(tpl.presetTemplates || {}),
-      },
-      nicheTemplates: {
-        ...DEFAULT_OFFER_CONFIG.nicheTemplates,
-        ...(tpl.nicheTemplates || {}),
-      },
-      categoryColdTemplates: {
-        ...DEFAULT_OFFER_CONFIG.categoryColdTemplates,
-        ...(tpl.categoryColdTemplates || {}),
-      },
-      followUpTemplates: {
-        ...DEFAULT_OFFER_CONFIG.followUpTemplates,
-        ...(tpl.followUpTemplates || {}),
-      },
-    },
-  };
+  return inFlightSettingsPromise;
 }
 
 /** Save user agency settings to Supabase */
@@ -499,6 +630,8 @@ export async function saveAgencySettingsToSupabase(
     );
     if (!error) {
       settingsHasUserIdColumn = true;
+      cachedSettings = { config, dailyLimit, batchSize };
+      cachedSettingsAt = Date.now();
       return { ok: true };
     }
     if (!isSchemaColumnOrConflictError(error)) {
@@ -512,5 +645,7 @@ export async function saveAgencySettingsToSupabase(
     .upsert({ id: "default", ...basePayload }, { onConflict: "id" });
 
   if (legacyErr) return { ok: false, error: legacyErr.message };
+  cachedSettings = { config, dailyLimit, batchSize };
+  cachedSettingsAt = Date.now();
   return { ok: true };
 }

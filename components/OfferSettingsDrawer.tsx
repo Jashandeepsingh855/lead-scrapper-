@@ -60,9 +60,9 @@ const PRESET_TABS: { id: PresetTab; title: string; subtitle: string; badge: stri
   },
   {
     id: "custom_niche",
-    title: "Custom Niche Templates",
-    subtitle: "Per-category custom message templates",
-    badge: "Custom",
+    title: "Category Pitch, Cold & Demo",
+    subtitle: "Auto-matched pitch, cold message & demo URL per category",
+    badge: "Auto Rules",
     bg: "bg-[#E9F7EF]",
   },
 ];
@@ -76,11 +76,12 @@ export default function OfferSettingsDrawer({
   batchSize = 5,
   onBatchSettingsChange,
 }: OfferSettingsDrawerProps) {
-  const [activePreset, setActivePreset] = useState<PresetTab>("hospitality_bundle");
-  const [activeNicheTab, setActiveNicheTab] = useState<NicheCategory>("medical");
+  const [activePreset, setActivePreset] = useState<PresetTab>("custom_niche");
+  const [activeNicheTab, setActiveNicheTab] = useState<NicheCategory>("hospitality");
   const [activeFollowupTab, setActiveFollowupTab] = useState<"followup_48h" | "followup_5d">(
     "followup_48h"
   );
+  const [nicheMsgKind, setNicheMsgKind] = useState<"pitch" | "cold">("pitch");
   const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -111,15 +112,27 @@ export default function OfferSettingsDrawer({
         },
       });
     } else if (activePreset === "custom_niche") {
-      const current = config.nicheTemplates[activeNicheTab];
-      if (current.includes(token)) return;
-      onChange({
-        ...config,
-        nicheTemplates: {
-          ...config.nicheTemplates,
-          [activeNicheTab]: `${current.trim()} ${token}`,
-        },
-      });
+      if (nicheMsgKind === "cold") {
+        const current = config.categoryColdTemplates[activeNicheTab];
+        if (current.includes(token)) return;
+        onChange({
+          ...config,
+          categoryColdTemplates: {
+            ...config.categoryColdTemplates,
+            [activeNicheTab]: `${current.trim()} ${token}`,
+          },
+        });
+      } else {
+        const current = config.nicheTemplates[activeNicheTab];
+        if (current.includes(token)) return;
+        onChange({
+          ...config,
+          nicheTemplates: {
+            ...config.nicheTemplates,
+            [activeNicheTab]: `${current.trim()} ${token}`,
+          },
+        });
+      }
     } else {
       const current = config.presetTemplates[activePreset];
       if (current.includes(token)) return;
@@ -137,7 +150,9 @@ export default function OfferSettingsDrawer({
     activePreset === "followups"
       ? config.followUpTemplates[activeFollowupTab]
       : activePreset === "custom_niche"
-      ? config.nicheTemplates[activeNicheTab]
+      ? nicheMsgKind === "cold"
+        ? config.categoryColdTemplates[activeNicheTab]
+        : config.nicheTemplates[activeNicheTab]
       : config.presetTemplates[activePreset];
 
   function handleTemplateChange(val: string) {
@@ -147,10 +162,17 @@ export default function OfferSettingsDrawer({
         followUpTemplates: { ...config.followUpTemplates, [activeFollowupTab]: val },
       });
     } else if (activePreset === "custom_niche") {
-      onChange({
-        ...config,
-        nicheTemplates: { ...config.nicheTemplates, [activeNicheTab]: val },
-      });
+      if (nicheMsgKind === "cold") {
+        onChange({
+          ...config,
+          categoryColdTemplates: { ...config.categoryColdTemplates, [activeNicheTab]: val },
+        });
+      } else {
+        onChange({
+          ...config,
+          nicheTemplates: { ...config.nicheTemplates, [activeNicheTab]: val },
+        });
+      }
     } else {
       onChange({
         ...config,
@@ -432,21 +454,69 @@ export default function OfferSettingsDrawer({
           </div>
 
           {activePreset === "custom_niche" && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {NICHE_CATEGORIES.map((niche) => (
-                <button
-                  key={niche.id}
-                  type="button"
-                  onClick={() => setActiveNicheTab(niche.id)}
-                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                    activeNicheTab === niche.id
-                      ? "bg-[#18191C] text-white"
-                      : "bg-[#F4F5F7] text-slate-600 hover:text-[#18191C]"
-                  }`}
+            <div className="space-y-3 rounded-3xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5">
+              <div className="flex flex-wrap gap-1.5">
+                {NICHE_CATEGORIES.map((niche) => (
+                  <button
+                    key={niche.id}
+                    type="button"
+                    onClick={() => setActiveNicheTab(niche.id)}
+                    className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      activeNicheTab === niche.id
+                        ? "bg-[#18191C] text-white"
+                        : "bg-white text-slate-600 hover:text-[#18191C]"
+                    }`}
+                  >
+                    {niche.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="category-demo-url"
+                  className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500"
                 >
-                  {niche.label}
-                </button>
-              ))}
+                  <Link2 className="h-3 w-3" />
+                  {NICHE_CATEGORIES.find((c) => c.id === activeNicheTab)?.label} Demo URL
+                </label>
+                <input
+                  id="category-demo-url"
+                  type="url"
+                  value={config.categoryDemoUrls?.[activeNicheTab] ?? ""}
+                  onChange={(e) =>
+                    onChange({
+                      ...config,
+                      categoryDemoUrls: {
+                        ...config.categoryDemoUrls,
+                        [activeNicheTab]: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder={config.baseDemoUrl || "Falls back to Base Demo URL if empty"}
+                  className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                />
+              </div>
+
+              <div className="flex gap-1.5">
+                {[
+                  { id: "pitch" as const, label: "Pitch Message" },
+                  { id: "cold" as const, label: "Cold Message Template" },
+                ].map((kind) => (
+                  <button
+                    key={kind.id}
+                    type="button"
+                    onClick={() => setNicheMsgKind(kind.id)}
+                    className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      nicheMsgKind === kind.id
+                        ? "bg-[#18191C] text-white"
+                        : "bg-white text-slate-600 hover:text-[#18191C]"
+                    }`}
+                  >
+                    {kind.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -475,9 +545,15 @@ export default function OfferSettingsDrawer({
           {/* Variable Insert Chips + Editor */}
           <div className="space-y-2 rounded-3xl bg-[#F8F9FB] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#18191C]">Template Editor</span>
+              <span className="text-xs font-bold text-[#18191C]">
+                {activePreset === "custom_niche"
+                  ? nicheMsgKind === "cold"
+                    ? "Cold Message Editor"
+                    : "Category Pitch Editor"
+                  : "Template Editor"}
+              </span>
               <div className="flex flex-wrap gap-1">
-                {["{{business_name}}", "{{city}}", "{{demo_link}}"].map((tok) => (
+                {["{{business_name}}", "{{city}}", "{{demo_link}}", "{{upi_id}}"].map((tok) => (
                   <button
                     key={tok}
                     type="button"

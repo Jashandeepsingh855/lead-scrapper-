@@ -61,11 +61,10 @@ import {
   isFollowUpDue,
   loadOfferSettings,
   NICHE_CATEGORIES,
-  resolveDefaultOfferForNiche,
-  resolveOfferTemplate,
+  resolveLeadOutreach,
   saveOfferSettings,
-  SERVICE_PRESET_LABELS,
   upsertNoteTag,
+  type LeadTemplateOverride,
   type NicheCategory,
   type NicheFilter,
   type OfferSettingsConfig,
@@ -183,6 +182,10 @@ export default function LeadDashboardPage() {
   const [calledIds, setCalledIds] = useState<Set<string>>(new Set());
   const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
   const [leadNicheOverrides, setLeadNicheOverrides] = useState<Record<string, NicheCategory>>({});
+  const [leadTemplateOverrides, setLeadTemplateOverrides] = useState<
+    Record<string, LeadTemplateOverride>
+  >({});
+  const [openDrawerInOverride, setOpenDrawerInOverride] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadSuccessPlatform, setDownloadSuccessPlatform] = useState<VcfPlatform | null>(null);
   const [isMounted, setIsMounted] = useState(false);
@@ -264,6 +267,12 @@ export default function LeadDashboardPage() {
           if (parsed && typeof parsed === "object") setLeadNicheOverrides(parsed);
         }
 
+        const savedTemplateOverrides = localStorage.getItem("leadflow_template_overrides_v1");
+        if (savedTemplateOverrides) {
+          const parsed = JSON.parse(savedTemplateOverrides);
+          if (parsed && typeof parsed === "object") setLeadTemplateOverrides(parsed);
+        }
+
         setOfferConfig(loadOfferSettings());
       } catch {}
     });
@@ -279,6 +288,7 @@ export default function LeadDashboardPage() {
       localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
       localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
       localStorage.setItem("leadflow_niche_overrides", JSON.stringify(leadNicheOverrides));
+      localStorage.setItem("leadflow_template_overrides_v1", JSON.stringify(leadTemplateOverrides));
       localStorage.setItem("leadflow_last_query", searchQuery);
       localStorage.setItem("leadflow_recent_searches", JSON.stringify(recentSearches));
       saveOfferSettings(offerConfig);
@@ -293,6 +303,7 @@ export default function LeadDashboardPage() {
     calledIds,
     starredIds,
     leadNicheOverrides,
+    leadTemplateOverrides,
     offerConfig,
     searchQuery,
     recentSearches,
@@ -739,12 +750,12 @@ export default function LeadDashboardPage() {
   ) {
     const niche = getLeadNiche(lead);
     const nicheLabel = getNicheMeta(niche).label;
-    const defaultOfferId = resolveDefaultOfferForNiche(niche, offerConfig);
-    const resolvedOfferLabel = explicitOfferLabel || SERVICE_PRESET_LABELS[defaultOfferId];
-    const resolvedTemplate = resolveOfferTemplate(defaultOfferId, niche, offerConfig);
+    const override = leadTemplateOverrides[lead.id];
+    const resolved = resolveLeadOutreach(niche, offerConfig, "initial", override);
+    const resolvedOfferLabel = explicitOfferLabel || resolved.offerLabel;
 
     const personalizedDemo = buildPersonalizedDemoUrl(
-      offerConfig.baseDemoUrl,
+      resolved.demoBaseUrl,
       lead.title,
       effectiveLocation,
       nicheLabel
@@ -753,11 +764,12 @@ export default function LeadDashboardPage() {
     const msg =
       customMessage ??
       renderPitchMessage(
-        resolvedTemplate || pitchTemplate,
+        resolved.template || pitchTemplate,
         lead.title,
         effectiveLocation,
         lead,
-        personalizedDemo
+        personalizedDemo,
+        { upiId: offerConfig.upiId }
       );
     const url =
       mode === "desktop"
@@ -1733,11 +1745,15 @@ export default function LeadDashboardPage() {
                           index + 1
                         );
                         const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
+                        const hasOverride = Boolean(leadTemplateOverrides[lead.id]);
 
                         return (
                           <div
                             key={lead.id}
-                            onClick={() => setSelectedLead(lead)}
+                            onClick={() => {
+                              setOpenDrawerInOverride(false);
+                              setSelectedLead(lead);
+                            }}
                             className="lead-row group flex cursor-pointer flex-col gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
                           >
                             {/* Left: Avatar + Business + Badges */}
@@ -1755,6 +1771,11 @@ export default function LeadDashboardPage() {
                                   >
                                     {nicheMeta.shortLabel}
                                   </span>
+                                  {hasOverride && (
+                                    <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                      Override
+                                    </span>
+                                  )}
                                   {isFollowDue && (
                                     <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
                                       48h Due
@@ -1834,6 +1855,27 @@ export default function LeadDashboardPage() {
                                 </div>
 
                                 <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenDrawerInOverride(true);
+                                      setSelectedLead(lead);
+                                    }}
+                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                      hasOverride
+                                        ? "bg-[#F7D774] text-[#1D1E22]"
+                                        : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                                    }`}
+                                    title={
+                                      hasOverride
+                                        ? "Custom template override active — click to edit or reset to Auto"
+                                        : "Override Category Template for this lead"
+                                    }
+                                  >
+                                    <SlidersHorizontal className="h-3 w-3" />
+                                    {hasOverride ? "Overridden" : "Override"}
+                                  </button>
+
                                   <a
                                     href={telUrl}
                                     onClick={() => handleDirectCall(lead)}
@@ -2446,19 +2488,32 @@ export default function LeadDashboardPage() {
 
       {/* INTERACTIVE PITCH & DETAILS DRAWER */}
       <LeadDrawer
-        key={selectedLead?.id ?? "none"}
+        key={`${selectedLead?.id ?? "none"}-${openDrawerInOverride ? "ovr" : "auto"}`}
         lead={selectedLead}
         serialName={selectedLeadSerial}
         nicheCategory={selectedLead ? getLeadNiche(selectedLead) : "other"}
         crmLead={selectedLeadCrm}
         location={effectiveLocation}
         offerConfig={offerConfig}
+        templateOverride={selectedLead ? leadTemplateOverrides[selectedLead.id] : undefined}
+        initialOverrideOpen={openDrawerInOverride}
         isStarred={selectedLead ? starredIds.has(selectedLead.id) : false}
         isCalled={selectedLead ? calledIds.has(selectedLead.id) : false}
         isFollowUpDueLead={selectedLead ? isFollowUpDue(selectedLeadCrm, nowMs) : false}
         onToggleStar={toggleStar}
         onDirectCall={handleDirectCall}
-        onClose={() => setSelectedLead(null)}
+        onSetTemplateOverride={(leadId, nextOverride) => {
+          setLeadTemplateOverrides((prev) => {
+            const copy = { ...prev };
+            if (!nextOverride) delete copy[leadId];
+            else copy[leadId] = nextOverride;
+            return copy;
+          });
+        }}
+        onClose={() => {
+          setSelectedLead(null);
+          setOpenDrawerInOverride(false);
+        }}
         onToggleStage={handleToggleStage}
         onSaveNotes={handleSaveNotes}
         onSendWhatsApp={handleSendWhatsApp}

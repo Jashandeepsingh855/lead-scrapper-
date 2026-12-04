@@ -17,6 +17,7 @@ import {
   PhoneCall,
   RotateCcw,
   Send,
+  SlidersHorizontal,
   Star,
   X,
 } from "lucide-react";
@@ -32,9 +33,10 @@ import {
   buildQuoteMessage,
   computeOpportunity,
   getNicheMeta,
-  resolveDefaultOfferForNiche,
-  resolveOfferTemplate,
+  resolveDemoUrlForNiche,
+  resolveLeadOutreach,
   SERVICE_PRESET_LABELS,
+  type LeadTemplateOverride,
   type NicheCategory,
   type OfferSettingsConfig,
   type ScriptStageId,
@@ -51,9 +53,10 @@ const PIPELINE_STAGES: { key: CRMCheckField; label: string; pastel: string }[] =
 ];
 
 const SCRIPT_TABS: { id: ScriptStageId; label: string }[] = [
-  { id: "initial", label: "Initial Pitch" },
-  { id: "followup_48h", label: "Follow-Up #1 (48h)" },
-  { id: "followup_5d", label: "Follow-Up #2 (5d)" },
+  { id: "initial", label: "Pitch Message" },
+  { id: "cold", label: "Cold Message" },
+  { id: "followup_48h", label: "48h Follow-Up" },
+  { id: "followup_5d", label: "5d Follow-Up" },
 ];
 
 interface LeadDrawerProps {
@@ -63,11 +66,14 @@ interface LeadDrawerProps {
   crmLead?: CRMLead;
   location: string;
   offerConfig: OfferSettingsConfig;
+  templateOverride?: LeadTemplateOverride;
+  initialOverrideOpen?: boolean;
   isStarred: boolean;
   isCalled: boolean;
   isFollowUpDueLead: boolean;
   onToggleStar: (id: string) => void;
   onDirectCall: (lead: ScrapedLead) => void;
+  onSetTemplateOverride: (leadId: string, override: LeadTemplateOverride | null) => void;
   onClose: () => void;
   onToggleStage: (lead: ScrapedLead, field: CRMCheckField) => void;
   onSaveNotes: (lead: ScrapedLead, notes: string) => void;
@@ -92,46 +98,77 @@ export default function LeadDrawer({
   crmLead,
   location,
   offerConfig,
+  templateOverride,
+  initialOverrideOpen = false,
   isStarred,
   isCalled,
   isFollowUpDueLead,
   onToggleStar,
   onDirectCall,
+  onSetTemplateOverride,
   onClose,
   onToggleStage,
   onSaveNotes,
   onSendWhatsApp,
   onSendQuote,
 }: LeadDrawerProps) {
-  const initialOfferId = resolveDefaultOfferForNiche(nicheCategory, offerConfig);
+  const initialStage: ScriptStageId = isFollowUpDueLead ? "followup_48h" : "initial";
+  const initialResolved = resolveLeadOutreach(
+    nicheCategory,
+    offerConfig,
+    initialStage,
+    templateOverride
+  );
   const nicheMeta = getNicheMeta(nicheCategory);
 
-  const personalizedDemoUrl = lead
-    ? buildPersonalizedDemoUrl(
-        offerConfig.baseDemoUrl,
-        lead.title,
-        location,
-        nicheMeta.label
-      )
-    : "";
+  const getDemoUrl = (override?: LeadTemplateOverride) =>
+    lead
+      ? buildPersonalizedDemoUrl(
+          resolveDemoUrlForNiche(nicheCategory, offerConfig, override),
+          lead.title,
+          location,
+          nicheMeta.label
+        )
+      : "";
 
-  const [scriptStage, setScriptStage] = useState<ScriptStageId>(
-    isFollowUpDueLead ? "followup_48h" : "initial"
+  const [scriptStage, setScriptStage] = useState<ScriptStageId>(initialStage);
+  const [activeOffer, setActiveOffer] = useState<ServicePresetId>(initialResolved.presetId);
+  const [showOverridePanel, setShowOverridePanel] = useState<boolean>(
+    Boolean(initialOverrideOpen || templateOverride)
   );
-  const [activeOffer, setActiveOffer] = useState<ServicePresetId>(initialOfferId);
+  const [customDemoDraft, setCustomDemoDraft] = useState<string>(
+    templateOverride?.customDemoUrl || ""
+  );
 
-  const buildDraft = (stage: ScriptStageId, offerId: ServicePresetId) => {
+  // Quick Quote & UPI Builder state
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() =>
+    nicheCategory === "hospitality" ? ["hospitality_bundle"] : ["smart_qr_stand"]
+  );
+
+  const chosenServicesForMsg = offerConfig.quoteServices.filter((s) =>
+    selectedServiceIds.includes(s.id)
+  );
+  const quoteTotalForMsg = chosenServicesForMsg.reduce((acc, s) => acc + s.price, 0);
+
+  const buildDraft = (
+    stage: ScriptStageId,
+    override?: LeadTemplateOverride,
+    explicitOffer?: ServicePresetId
+  ) => {
     if (!lead) return "";
-    const rawTpl =
-      stage === "initial"
-        ? resolveOfferTemplate(offerId, nicheCategory, offerConfig)
-        : offerConfig.followUpTemplates[stage];
-    return renderPitchMessage(rawTpl, lead.title, location, lead, personalizedDemoUrl);
+    const effectiveOverride: LeadTemplateOverride | undefined = explicitOffer
+      ? { mode: "preset", presetId: explicitOffer, customDemoUrl: override?.customDemoUrl }
+      : override;
+    const resolved = resolveLeadOutreach(nicheCategory, offerConfig, stage, effectiveOverride);
+    const demoUrl = getDemoUrl(effectiveOverride);
+    return renderPitchMessage(resolved.template, lead.title, location, lead, demoUrl, {
+      upiId: offerConfig.upiId,
+      quoteTotal: quoteTotalForMsg,
+    });
   };
 
-  const [message, setMessage] = useState(() =>
-    buildDraft(isFollowUpDueLead ? "followup_48h" : "initial", initialOfferId)
-  );
+  const [message, setMessage] = useState(() => buildDraft(initialStage, templateOverride));
   const [notes, setNotes] = useState(() =>
     crmLead?.notes ||
     (lead
@@ -145,12 +182,6 @@ export default function LeadDrawer({
   );
   const [copied, setCopied] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
-
-  // Quick Quote & UPI Builder state
-  const [quoteOpen, setQuoteOpen] = useState(false);
-  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() =>
-    nicheCategory === "hospitality" ? ["hospitality_bundle"] : ["smart_qr_stand"]
-  );
 
   const panelRef = useRef<HTMLElement>(null);
   const pitchBoxRef = useRef<HTMLTextAreaElement>(null);
@@ -176,11 +207,15 @@ export default function LeadDrawer({
   const monogram = lead.title.trim().slice(0, 2).toUpperCase() || "LD";
   const telUrl = buildTelUrl(lead.phone, lead.whatsappPhone);
   const opportunity = computeOpportunity(lead);
+  const personalizedDemoUrl = getDemoUrl(templateOverride);
+  const isOverridden = Boolean(templateOverride);
 
-  const offerChoices: ServicePresetId[] =
-    nicheCategory === "hospitality"
-      ? ["hospitality_bundle", "menu_redesign", "smart_qr", "custom_niche"]
-      : ["smart_qr", "custom_niche"];
+  const offerChoices: ServicePresetId[] = [
+    "hospitality_bundle",
+    "menu_redesign",
+    "smart_qr",
+    "custom_niche",
+  ];
 
   function animatePitchBox() {
     if (pitchBoxRef.current) {
@@ -194,14 +229,47 @@ export default function LeadDrawer({
 
   function handleSelectScriptStage(stage: ScriptStageId) {
     setScriptStage(stage);
-    setMessage(buildDraft(stage, activeOffer));
+    setMessage(buildDraft(stage, templateOverride));
     animatePitchBox();
   }
 
-  function handleSelectOffer(offerId: ServicePresetId) {
-    setScriptStage("initial");
+  function handleOverridePreset(offerId: ServicePresetId) {
+    if (!lead) return;
+    const nextStage: ScriptStageId = scriptStage === "cold" ? "cold" : "initial";
+    const nextOverride: LeadTemplateOverride = {
+      mode: "preset",
+      presetId: offerId,
+      customDemoUrl: customDemoDraft.trim() || undefined,
+    };
+    setScriptStage(nextStage);
     setActiveOffer(offerId);
-    setMessage(buildDraft("initial", offerId));
+    onSetTemplateOverride(lead.id, nextOverride);
+    setMessage(buildDraft(nextStage, nextOverride));
+    animatePitchBox();
+  }
+
+  function handleSaveCustomOverride(nextText?: string, nextDemoUrl?: string) {
+    if (!lead) return;
+    const demoVal = (nextDemoUrl ?? customDemoDraft).trim();
+    const nextOverride: LeadTemplateOverride = {
+      mode: "custom",
+      presetId: activeOffer,
+      customTemplate: nextText ?? message,
+      customDemoUrl: demoVal || undefined,
+    };
+    onSetTemplateOverride(lead.id, nextOverride);
+  }
+
+  function handleResetToAuto() {
+    if (!lead) return;
+    onSetTemplateOverride(lead.id, null);
+    setCustomDemoDraft("");
+    setShowOverridePanel(false);
+    const resetStage: ScriptStageId = scriptStage === "cold" ? "cold" : "initial";
+    const autoResolved = resolveLeadOutreach(nicheCategory, offerConfig, resetStage, undefined);
+    setScriptStage(resetStage);
+    setActiveOffer(autoResolved.presetId);
+    setMessage(buildDraft(resetStage, undefined));
     animatePitchBox();
   }
 
@@ -436,33 +504,64 @@ export default function LeadDrawer({
           </div>
         </div>
 
-        {/* Follow-Up Script Tabs + 1-Click Offer Switcher */}
+        {/* Auto-Selected Outreach Script + Per-Lead Override Controls */}
         <div className="mt-5 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="drawer-pitch"
-              className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400"
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-[#18191C]" />
-              Pitch &amp; Follow-Up Script
-            </label>
-            <button
-              type="button"
-              onClick={() => handleSelectOffer(initialOfferId)}
-              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-[#18191C]"
-            >
-              <RotateCcw className="h-3 w-3" /> Reset
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="drawer-pitch"
+                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-[#18191C]" />
+                Outreach Script
+              </label>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  isOverridden
+                    ? "bg-[#FAF4E6] text-[#78350F] ring-1 ring-[#F2E6CA]"
+                    : "bg-[#E9F7EF] text-[#14532D]"
+                }`}
+              >
+                {isOverridden
+                  ? "Manual Override"
+                  : `Auto · ${nicheMeta.shortLabel}`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowOverridePanel((v) => !v)}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                  showOverridePanel || isOverridden
+                    ? "bg-[#18191C] text-white"
+                    : "bg-[#F4F5F7] text-[#18191C] hover:bg-[#E5E7EB]"
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                Override Template
+              </button>
+              {isOverridden && (
+                <button
+                  type="button"
+                  onClick={handleResetToAuto}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F4F5F7] px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-[#E5E7EB] hover:text-[#18191C]"
+                  title="Reset back to Auto (By Category)"
+                >
+                  <RotateCcw className="h-3 w-3" /> Auto
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Initial / 48h Follow-Up #1 / 5d Follow-Up #2 Tabs */}
-          <div className="flex flex-wrap gap-1 rounded-2xl bg-[#F4F5F7] p-1">
+          {/* Pitch / Cold Message / 48h Follow-Up / 5d Follow-Up Tabs */}
+          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F4F5F7] p-1 sm:flex">
             {SCRIPT_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectScriptStage(tab.id)}
-                className={`flex-1 cursor-pointer rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
+                className={`flex-1 cursor-pointer rounded-xl px-2 py-1.5 text-[11px] font-bold transition ${
                   scriptStage === tab.id
                     ? "bg-white text-[#18191C] shadow-xs"
                     : "text-slate-500 hover:text-[#18191C]"
@@ -473,32 +572,87 @@ export default function LeadDrawer({
             ))}
           </div>
 
-          {/* 1-Click Offer Switcher + Live Demo Link Pill */}
-          <div className="flex flex-wrap gap-1.5">
-            {offerChoices.map((id) => {
-              const selected = scriptStage === "initial" && activeOffer === id;
-              return (
+          {/* Per-Lead Override Panel (Hidden unless Override Template is clicked or active) */}
+          {showOverridePanel && (
+            <div className="space-y-2.5 rounded-2xl border border-[#F2E6CA] bg-[#FAF4E6]/60 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#78350F]">
+                  Single-Lead Template Override (doesn&apos;t change global rules)
+                </span>
+                {isOverridden && (
+                  <button
+                    type="button"
+                    onClick={handleResetToAuto}
+                    className="cursor-pointer rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#18191C] shadow-xs hover:bg-[#F4F5F7]"
+                  >
+                    Reset to Auto (By Category)
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {offerChoices.map((id) => {
+                  const selected = isOverridden && templateOverride?.mode === "preset" && activeOffer === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleOverridePreset(id)}
+                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        selected
+                          ? "bg-[#18191C] text-white shadow-xs"
+                          : "bg-white text-slate-600 hover:text-[#18191C]"
+                      }`}
+                    >
+                      {SERVICE_PRESET_LABELS[id]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="url"
+                  value={customDemoDraft}
+                  onChange={(e) => setCustomDemoDraft(e.target.value)}
+                  placeholder="Optional override demo URL for this lead only..."
+                  className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                />
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => handleSelectOffer(id)}
-                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                    selected
-                      ? "bg-[#18191C] text-white shadow-xs"
-                      : "bg-[#F4F5F7] text-slate-600 hover:bg-[#E8EAEE] hover:text-[#18191C]"
-                  }`}
+                  onClick={() => {
+                    handleSaveCustomOverride(message, customDemoDraft);
+                    setMessage(
+                      buildDraft(scriptStage, {
+                        mode: "custom",
+                        presetId: activeOffer,
+                        customTemplate: message,
+                        customDemoUrl: customDemoDraft.trim() || undefined,
+                      })
+                    );
+                  }}
+                  className="cursor-pointer rounded-xl bg-[#18191C] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#2A2C32]"
                 >
-                  {SERVICE_PRESET_LABELS[id]}
+                  Save Lead Override
                 </button>
-              );
-            })}
+              </div>
+            </div>
+          )}
+
+          {/* Quick Demo Link Insert Pill */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="truncate text-[11px] font-medium text-slate-400">
+              {personalizedDemoUrl
+                ? `Demo URL: ${personalizedDemoUrl}`
+                : "Set Category Demo URL in Offer Settings"}
+            </span>
             <button
               type="button"
               onClick={handleInsertDemoLink}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#EFF6FF] px-3 py-1 text-[11px] font-bold text-[#1E3A8A] transition hover:bg-[#DBEAFE]"
-              title={personalizedDemoUrl || "Set Base Demo URL in Offers Settings"}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#EFF6FF] px-3 py-1 text-[11px] font-bold text-[#1E3A8A] transition hover:bg-[#DBEAFE]"
+              title={personalizedDemoUrl || "Set Demo URL in Offers Settings"}
             >
-              <Link2 className="h-3 w-3" /> Live Demo Link
+              <Link2 className="h-3 w-3" /> Insert Demo Link
             </button>
           </div>
 
@@ -507,7 +661,13 @@ export default function LeadDrawer({
             id="drawer-pitch"
             rows={5}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setMessage(nextVal);
+              if (showOverridePanel || isOverridden) {
+                handleSaveCustomOverride(nextVal, customDemoDraft);
+              }
+            }}
             className="w-full resize-none rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 text-sm leading-relaxed text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white"
           />
         </div>
@@ -616,6 +776,8 @@ export default function LeadDrawer({
                 message,
                 scriptStage === "initial"
                   ? SERVICE_PRESET_LABELS[activeOffer]
+                  : scriptStage === "cold"
+                  ? "Cold Message"
                   : scriptStage === "followup_48h"
                   ? "Follow-Up 48h"
                   : "Follow-Up 5d"
@@ -638,6 +800,8 @@ export default function LeadDrawer({
                 message,
                 scriptStage === "initial"
                   ? SERVICE_PRESET_LABELS[activeOffer]
+                  : scriptStage === "cold"
+                  ? "Cold Message"
                   : scriptStage === "followup_48h"
                   ? "Follow-Up 48h"
                   : "Follow-Up 5d"

@@ -286,6 +286,10 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
           ? tpl.preferCustomNicheTemplate
           : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
       baseDemoUrl: row.base_demo_url || "",
+      categoryDemoUrls: {
+        ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
+        ...(tpl.categoryDemoUrls || {}),
+      },
       upiId: row.upi_id || "",
       quoteServices:
         Array.isArray(row.pricing) && row.pricing.length > 0
@@ -298,6 +302,10 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
       nicheTemplates: {
         ...DEFAULT_OFFER_CONFIG.nicheTemplates,
         ...(tpl.nicheTemplates || {}),
+      },
+      categoryColdTemplates: {
+        ...DEFAULT_OFFER_CONFIG.categoryColdTemplates,
+        ...(tpl.categoryColdTemplates || {}),
       },
       followUpTemplates: {
         ...DEFAULT_OFFER_CONFIG.followUpTemplates,
@@ -330,8 +338,10 @@ export async function saveAgencySettingsToSupabase(
         autoAttachMenuQr: config.autoAttachMenuQr,
         autoAttachSmartQr: config.autoAttachSmartQr,
         preferCustomNicheTemplate: config.preferCustomNicheTemplate,
+        categoryDemoUrls: config.categoryDemoUrls,
         presetTemplates: config.presetTemplates,
         nicheTemplates: config.nicheTemplates,
+        categoryColdTemplates: config.categoryColdTemplates,
         followUpTemplates: config.followUpTemplates,
       },
     },

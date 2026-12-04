@@ -11,7 +11,14 @@ export type ServicePresetId =
   | "smart_qr"
   | "custom_niche";
 
-export type ScriptStageId = "initial" | "followup_48h" | "followup_5d";
+export type ScriptStageId = "initial" | "cold" | "followup_48h" | "followup_5d";
+
+export interface LeadTemplateOverride {
+  mode: "preset" | "custom";
+  presetId?: ServicePresetId;
+  customTemplate?: string;
+  customDemoUrl?: string;
+}
 
 export interface QuoteServiceItem {
   id: string;
@@ -41,8 +48,8 @@ export const NICHE_CATEGORIES: NicheMeta[] = [
   },
   {
     id: "retail",
-    label: "Salons, Gyms & Retail",
-    shortLabel: "Salons & Retail",
+    label: "Clothing, Salons & Retail",
+    shortLabel: "Clothing & Retail",
     badgeClass: "bg-[#F1EEFC] text-[#3B2E7E] border-[#E3DDFB]",
   },
   {
@@ -65,6 +72,7 @@ export interface OfferSettingsConfig {
   autoAttachSmartQr: boolean;
   preferCustomNicheTemplate: boolean;
   baseDemoUrl: string;
+  categoryDemoUrls: Record<NicheCategory, string>;
   upiId: string;
   quoteServices: QuoteServiceItem[];
   presetTemplates: {
@@ -73,6 +81,7 @@ export interface OfferSettingsConfig {
     hospitality_bundle: string;
   };
   nicheTemplates: Record<NicheCategory, string>;
+  categoryColdTemplates: Record<NicheCategory, string>;
   followUpTemplates: {
     followup_48h: string;
     followup_5d: string;
@@ -83,7 +92,7 @@ export const SERVICE_PRESET_LABELS: Record<ServicePresetId, string> = {
   hospitality_bundle: "Combined Bundle",
   menu_redesign: "Menu Redesign Only",
   smart_qr: "All-in-One Smart QR",
-  custom_niche: "Custom Niche Template",
+  custom_niche: "Category Pitch",
 };
 
 export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
@@ -91,6 +100,12 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
   autoAttachSmartQr: true,
   preferCustomNicheTemplate: false,
   baseDemoUrl: "",
+  categoryDemoUrls: {
+    hospitality: "",
+    medical: "",
+    retail: "",
+    other: "",
+  },
   upiId: "",
   quoteServices: DEFAULT_QUOTE_SERVICES,
   presetTemplates: {
@@ -103,13 +118,23 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
   },
   nicheTemplates: {
     hospitality:
-      "Hi {{business_name}} team! Saw your spot in {{city}} on Google Maps and put together a quick QR Menu + Smart Review Stand idea{{demo_link}}. Happy to send it over if you'd like to see it!",
+      "Hi {{business_name}} team! Saw your place in {{city}} on Google Maps. We help cafés & restaurants boost repeat table orders and 5-star Google reviews with a custom Menu Redesign + Interactive QR Menu + Google Review preview{{demo_link}}. Want me to send over your live preview?",
     medical:
       "Hi {{business_name}} team! Found your clinic in {{city}} on Google Maps. We help clinics get consistent 5-star patient reviews and instant appointment inquiries using an All-in-One Smart QR & NFC Desk Stand (Google Reviews + 1-Tap Contact Save + Direct Call/WhatsApp){{demo_link}}. Want to see how it looks for your reception?",
     retail:
-      "Hi {{business_name}} team! Came across your business in {{city}} on Google Maps. We design custom All-in-One Smart QR Counter Stands that let customers tap/scan for Google Reviews, Save Contact, Direct WhatsApp, and Instagram in 1 second{{demo_link}}. Can I send a quick preview?",
+      "Hi {{business_name}} team! Came across your store in {{city}} on Google Maps. We build custom All-in-One Smart QR Counter Stands for clothing & retail stores so shoppers get 1-tap access to Google Reviews, Save Contact & Call, Direct WhatsApp, and Instagram{{demo_link}}. Want to see a quick demo?",
     other:
       "Hi {{business_name}} team! Found your business in {{city}} on Google Maps. We build custom All-in-One Smart QR Cards & Stands for Google Reviews, 1-Tap Contact Save, Direct Call, WhatsApp, and Website links{{demo_link}}. Would you like a quick preview?",
+  },
+  categoryColdTemplates: {
+    hospitality:
+      "Hey {{business_name}}! Quick note — noticed your menu & Google listing in {{city}}. I put together a quick Menu Redesign + Interactive QR Menu & Review preview for you{{demo_link}}. Mind if I send it over?",
+    medical:
+      "Hey {{business_name}}! Quick question — are you looking to grow 5-star Google reviews & direct WhatsApp bookings in {{city}}? Built a quick Smart QR Desk Stand demo for your clinic{{demo_link}}.",
+    retail:
+      "Hey {{business_name}}! Quick note — we build custom All-in-One Smart QR Counter Stands for stores in {{city}} (Google Reviews + 1-Tap Contact Save/Call + WhatsApp + Instagram){{demo_link}}. Open to seeing a 10-second preview?",
+    other:
+      "Hey {{business_name}}! Quick question — we set up custom All-in-One Smart QR Stands in {{city}} for instant Google Reviews, 1-Tap Contact Save/Call, WhatsApp & IG{{demo_link}}. Want to take a quick look?",
   },
   followUpTemplates: {
     followup_48h:
@@ -121,7 +146,7 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
 
 const OFFER_SETTINGS_STORAGE_KEY = "leadflow_offer_settings_v1";
 
-/** Persistence adapter for OfferSettingsConfig (swap with Supabase client later) */
+/** Persistence adapter for OfferSettingsConfig (synced with Supabase agency_settings) */
 export function loadOfferSettings(): OfferSettingsConfig {
   if (typeof window === "undefined") return DEFAULT_OFFER_CONFIG;
   try {
@@ -147,6 +172,10 @@ export function loadOfferSettings(): OfferSettingsConfig {
           : typeof parsed.demoLink === "string"
           ? parsed.demoLink
           : "",
+      categoryDemoUrls: {
+        ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
+        ...(parsed.categoryDemoUrls || {}),
+      },
       upiId: typeof parsed.upiId === "string" ? parsed.upiId : "",
       quoteServices:
         Array.isArray(parsed.quoteServices) && parsed.quoteServices.length > 0
@@ -159,6 +188,10 @@ export function loadOfferSettings(): OfferSettingsConfig {
       nicheTemplates: {
         ...DEFAULT_OFFER_CONFIG.nicheTemplates,
         ...(parsed.nicheTemplates || {}),
+      },
+      categoryColdTemplates: {
+        ...DEFAULT_OFFER_CONFIG.categoryColdTemplates,
+        ...(parsed.categoryColdTemplates || {}),
       },
       followUpTemplates: {
         ...DEFAULT_OFFER_CONFIG.followUpTemplates,
@@ -183,7 +216,7 @@ const NICHE_KEYWORDS: Record<Exclude<NicheCategory, "other">, RegExp> = {
   medical:
     /\b(hospital|clinic|dentist|dental|doctor|medical|pharmacy|chemist|health|physio|diagnostic|eye|ortho|vet|pathology|lab|nursing|implant)\b/i,
   retail:
-    /\b(salon|spa|gym|fitness|yoga|boutique|shop|store|retail|apparel|electronics|mart|supermarket|jewel|barber|beauty|studio|parlour|parlor|fashion|hardware|furniture)\b/i,
+    /\b(clothing|garment|menswear|womenswear|footwear|tailor|textile|salon|spa|gym|fitness|yoga|boutique|shop|store|retail|apparel|electronics|mart|supermarket|jewel|barber|beauty|studio|parlour|parlor|fashion|hardware|furniture)\b/i,
 };
 
 /** Classify raw Google Maps category / title / search query into one of 4 business niche sections */
@@ -203,12 +236,14 @@ export function getNicheMeta(niche: NicheCategory): NicheMeta {
   return NICHE_CATEGORIES.find((c) => c.id === niche) || NICHE_CATEGORIES[3];
 }
 
-/** Smart niche-to-pitch auto-selection based on default service toggles */
+/** Smart niche-to-pitch auto-selection based on default service toggles & custom edits */
 export function resolveDefaultOfferForNiche(
   niche: NicheCategory,
   config: OfferSettingsConfig
 ): ServicePresetId {
-  if (config.preferCustomNicheTemplate) return "custom_niche";
+  const hasCustomCategoryPitch =
+    config.nicheTemplates[niche]?.trim() !== DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
+  if (config.preferCustomNicheTemplate || hasCustomCategoryPitch) return "custom_niche";
 
   if (niche === "hospitality") {
     if (config.autoAttachMenuQr && config.autoAttachSmartQr) return "hospitality_bundle";
@@ -229,6 +264,92 @@ export function resolveOfferTemplate(
 ): string {
   if (presetId === "custom_niche") return config.nicheTemplates[niche];
   return config.presetTemplates[presetId];
+}
+
+/** Resolve Demo Base URL per category (custom override -> category URL -> global baseDemoUrl) */
+export function resolveDemoUrlForNiche(
+  niche: NicheCategory,
+  config: OfferSettingsConfig,
+  override?: LeadTemplateOverride
+): string {
+  return (
+    override?.customDemoUrl?.trim() ||
+    config.categoryDemoUrls?.[niche]?.trim() ||
+    config.baseDemoUrl.trim()
+  );
+}
+
+/** Unified auto-by-category + per-lead override outreach resolver */
+export function resolveLeadOutreach(
+  niche: NicheCategory,
+  config: OfferSettingsConfig,
+  stage: ScriptStageId,
+  override?: LeadTemplateOverride
+): {
+  presetId: ServicePresetId;
+  template: string;
+  demoBaseUrl: string;
+  isOverridden: boolean;
+  offerLabel: string;
+} {
+  const demoBaseUrl = resolveDemoUrlForNiche(niche, config, override);
+  const defaultPreset = resolveDefaultOfferForNiche(niche, config);
+
+  if (override && (stage === "initial" || stage === "cold")) {
+    if (override.mode === "custom" && override.customTemplate?.trim()) {
+      return {
+        presetId: override.presetId || defaultPreset,
+        template: override.customTemplate,
+        demoBaseUrl,
+        isOverridden: true,
+        offerLabel: "Custom Override",
+      };
+    }
+    if (override.mode === "preset" && override.presetId) {
+      return {
+        presetId: override.presetId,
+        template:
+          stage === "cold" && override.presetId === "custom_niche"
+            ? config.categoryColdTemplates[niche]
+            : resolveOfferTemplate(override.presetId, niche, config),
+        demoBaseUrl,
+        isOverridden: true,
+        offerLabel: SERVICE_PRESET_LABELS[override.presetId],
+      };
+    }
+  }
+
+  if (stage === "followup_48h" || stage === "followup_5d") {
+    return {
+      presetId: defaultPreset,
+      template: config.followUpTemplates[stage],
+      demoBaseUrl,
+      isOverridden: Boolean(override),
+      offerLabel: SERVICE_PRESET_LABELS[defaultPreset],
+    };
+  }
+
+  if (stage === "cold") {
+    return {
+      presetId: defaultPreset,
+      template: config.categoryColdTemplates[niche],
+      demoBaseUrl,
+      isOverridden: false,
+      offerLabel: `${getNicheMeta(niche).shortLabel} Cold`,
+    };
+  }
+
+  const template = resolveOfferTemplate(defaultPreset, niche, config);
+  return {
+    presetId: defaultPreset,
+    template,
+    demoBaseUrl,
+    isOverridden: false,
+    offerLabel:
+      defaultPreset === "custom_niche"
+        ? getNicheMeta(niche).shortLabel
+        : SERVICE_PRESET_LABELS[defaultPreset],
+  };
 }
 
 /** Build personalized preview link from baseDemoUrl */

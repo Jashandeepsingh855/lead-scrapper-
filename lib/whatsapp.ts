@@ -2,18 +2,25 @@ import type { ScrapedLead } from "./types";
 
 /**
  * Replaces dynamic template variables such as:
- * {{business_name}}, {{city}}, {{demo_link}}, {business_name}, {cafe_name}, {location}, {phone}
+ * {{business_name}}, {{city}}, {{demo_link}}, {{upi_id}}, {{quote_total}},
+ * {business_name}, {cafe_name}, {location}, {phone}
  */
 export function renderPitchMessage(
   template: string,
   businessTitle: string,
   location?: string,
   lead?: Partial<ScrapedLead>,
-  demoLink?: string
+  demoLink?: string,
+  paymentFields?: { upiId?: string; quoteTotal?: number }
 ): string {
   const safeTitle = businessTitle.trim();
   const safeCity = (location || "your area").trim();
   const safeDemo = demoLink?.trim();
+  const safeUpi = paymentFields?.upiId?.trim();
+  const safeQuote =
+    typeof paymentFields?.quoteTotal === "number" && paymentFields.quoteTotal > 0
+      ? `₹${paymentFields.quoteTotal.toLocaleString("en-IN")}`
+      : "";
 
   let rendered = template
     .replace(/\{\{business_name\}\}/gi, safeTitle)
@@ -30,6 +37,26 @@ export function renderPitchMessage(
     rendered = rendered
       .replace(/\s*\{\{demo_link\}\}/gi, "")
       .replace(/\s*\{demo_link\}/gi, "");
+  }
+
+  if (safeUpi) {
+    rendered = rendered
+      .replace(/\{\{upi_id\}\}/gi, safeUpi)
+      .replace(/\{upi_id\}/gi, safeUpi);
+  } else {
+    rendered = rendered
+      .replace(/\s*\{\{upi_id\}\}/gi, "")
+      .replace(/\s*\{upi_id\}/gi, "");
+  }
+
+  if (safeQuote) {
+    rendered = rendered
+      .replace(/\{\{quote_total\}\}/gi, safeQuote)
+      .replace(/\{quote_total\}/gi, safeQuote);
+  } else {
+    rendered = rendered
+      .replace(/\s*\{\{quote_total\}\}/gi, "")
+      .replace(/\s*\{quote_total\}/gi, "");
   }
 
   if (lead?.phone) {

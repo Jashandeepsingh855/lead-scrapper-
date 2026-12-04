@@ -273,6 +273,20 @@ export async function deleteLeadsFromSupabase(
   return { deleted };
 }
 
+/** Delete all leads (and derived batches) belonging to the current signed-in user */
+export async function deleteAllLeadsFromSupabase(): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  if (!supabase) return { ok: false, error: "Supabase not configured" };
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sign in required" };
+
+  const { error } = await supabase.from("leads").delete().eq("user_id", user.id);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 /** Load user agency settings from Supabase */
 export async function loadAgencySettingsFromSupabase(): Promise<{
   config: OfferSettingsConfig;

@@ -114,6 +114,27 @@ export function deriveScrapeBatches(leads: CRMLead[]): ScrapeBatchSummary[] {
   );
 }
 
+const LEAD_CACHE_STORAGE_KEYS = [
+  "leadflow_saved_leads",
+  "leadflow_crm_leads",
+  "leadflow_saved_stats",
+  "leadflow_opened_ids",
+  "leadflow_called_ids",
+  "leadflow_starred_ids",
+  "leadflow_niche_overrides",
+  "leadflow_template_overrides_v1",
+] as const;
+
+/** Clear cached lead, batch, and outreach state in localStorage without wiping agency settings */
+export function clearCachedLeadState(): void {
+  if (typeof window === "undefined") return;
+  try {
+    for (const key of LEAD_CACHE_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
 /** Convert a ScrapedLead into a full CRMLead ready for WhatsApp send and Supabase sync */
 export function scrapedToCRMLead(
   lead: ScrapedLead,

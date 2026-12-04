@@ -74,12 +74,14 @@ import {
 } from "@/lib/offers";
 import {
   buildLeadNotes,
+  clearCachedLeadState,
   exportCSV,
   filterByStatus,
   scrapedToCRM,
   sortByLastUpdated,
 } from "@/lib/crm";
 import {
+  deleteAllLeadsFromSupabase,
   fetchLeadsFromSupabase,
   getCurrentUser,
   isSupabaseConfigured,
@@ -204,6 +206,8 @@ export default function LeadDashboardClient({
   const [openDrawerInOverride, setOpenDrawerInOverride] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadSuccessPlatform, setDownloadSuccessPlatform] = useState<VcfPlatform | null>(null);
+  const [confirmResetAllData, setConfirmResetAllData] = useState(false);
+  const [isResettingAllData, setIsResettingAllData] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
 
@@ -309,8 +313,11 @@ export default function LeadDashboardClient({
       localStorage.setItem("leadflow_recent_searches", JSON.stringify(recentSearches));
       saveOfferSettings(offerConfig);
       if (leads.length > 0) localStorage.setItem("leadflow_saved_leads", JSON.stringify(leads));
+      else localStorage.removeItem("leadflow_saved_leads");
       if (scrapeStats) localStorage.setItem("leadflow_saved_stats", JSON.stringify(scrapeStats));
+      else localStorage.removeItem("leadflow_saved_stats");
       if (crmLeads.length > 0) localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
+      else localStorage.removeItem("leadflow_crm_leads");
     } catch {}
   }, [
     isMounted,
@@ -340,16 +347,21 @@ export default function LeadDashboardClient({
         setDailyLimit(settingsRes.dailyLimit);
         setBatchSize(settingsRes.batchSize);
       }
-      if (sbLeads && sbLeads.length > 0) {
-        setCrmLeads((prev) => {
-          const map = new Map<string, CRMLead>();
-          prev.forEach((l) => map.set(l.id || l.contact, l));
-          sbLeads.forEach((l) => {
-            const k = l.id || l.contact;
-            map.set(k, { ...(map.get(k) || {}), ...l });
+      if (sbLeads) {
+        if (sbLeads.length === 0) {
+          setCrmLeads([]);
+          setLeads([]);
+        } else {
+          setCrmLeads((prev) => {
+            const map = new Map<string, CRMLead>();
+            prev.forEach((l) => map.set(l.id || l.contact, l));
+            sbLeads.forEach((l) => {
+              const k = l.id || l.contact;
+              map.set(k, { ...(map.get(k) || {}), ...l });
+            });
+            return Array.from(map.values());
           });
-          return Array.from(map.values());
-        });
+        }
       }
     } catch {}
   }, []);
@@ -1086,6 +1098,45 @@ export default function LeadDashboardClient({
       try {
         localStorage.removeItem("leadflow_crm_leads");
       } catch {}
+    }
+  }
+
+  async function handleResetAllLeadsAndBatches() {
+    setIsResettingAllData(true);
+    setErrorMessage(null);
+    try {
+      if (isSupabaseConfigured) {
+        const res = await deleteAllLeadsFromSupabase();
+        if (!res.ok) {
+          setErrorMessage(`Failed to delete saved leads in Supabase: ${res.error || "Unknown error"}`);
+          return;
+        }
+      }
+
+      clearCachedLeadState();
+      setLeads([]);
+      setCrmLeads([]);
+      setScrapeStats(null);
+      setOpenedIds(new Set());
+      setCalledIds(new Set());
+      setStarredIds(new Set());
+      setLeadNicheOverrides({});
+      setLeadTemplateOverrides({});
+      setSelectedLead(null);
+      setTableFilter("");
+      setOverviewCityFilter("all");
+      setOverviewFilter("all");
+      setNicheFilter("all");
+      setCrmCityFilter("all");
+      setCrmStatusFilter("all");
+      setCrmSearch("");
+      setCurrentPage(1);
+      setConfirmResetAllData(false);
+      setSyncStatus("Workspace Reset");
+      setScrapeToast("Cleared all saved leads, scrape batches, and local cache.");
+      triggerSyncPulse();
+    } finally {
+      setIsResettingAllData(false);
     }
   }
 
@@ -2317,6 +2368,59 @@ export default function LeadDashboardClient({
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Clear Local CRM Cache
                   </button>
+                </div>
+
+                {/* Reset / Delete All Saved Leads & Batches */}
+                <div className="border-t border-[#E5E7EB] pt-3">
+                  {confirmResetAllData ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5">
+                      <div>
+                        <p className="text-xs font-bold text-rose-800">
+                          Delete all saved leads &amp; scrape batches from Supabase + local cache?
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-rose-700">
+                          Resets queue, sent, replied, and batch counters to 0. Agency settings &amp; QR URLs stay intact.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isResettingAllData}
+                          onClick={handleResetAllLeadsAndBatches}
+                          className="cursor-pointer rounded-full bg-rose-600 px-4 py-1.5 text-xs font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          {isResettingAllData ? "Deleting..." : "Yes, Delete Everything"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isResettingAllData}
+                          onClick={() => setConfirmResetAllData(false)}
+                          className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#1D1E22]">
+                          Reset / Delete All Saved Leads &amp; Batches
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Wipe saved Supabase leads, batch history, and cached lead counters while preserving Agency &amp; QR settings.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetAllData(true)}
+                        disabled={leads.length === 0 && crmLeads.length === 0}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Reset All Leads &amp; Batches
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

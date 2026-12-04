@@ -30,6 +30,7 @@ import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import {
   buildLeadNotes,
+  clearCachedLeadState,
   crmToScrapedLead,
   deriveScrapeBatches,
   scrapedToCRM,
@@ -54,6 +55,7 @@ import {
   type OfferSettingsConfig,
 } from "@/lib/offers";
 import {
+  deleteAllLeadsFromSupabase,
   deleteLeadsFromSupabase,
   fetchLeadsFromSupabase,
   getCurrentUser,
@@ -143,6 +145,8 @@ export default function ScrapeLeadsClient({
   const [activeBatchKey, setActiveBatchKey] = useState<string | null>(null);
   const [confirmDeleteBatchKey, setConfirmDeleteBatchKey] = useState<string | null>(null);
   const [deletingBatchKey, setDeletingBatchKey] = useState<string | null>(null);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [isResettingAll, setIsResettingAll] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [cityFilter, setCityFilter] = useState<string>("all");
   const [nicheFilter, setNicheFilter] = useState<NicheFilter>("all");
@@ -171,15 +175,7 @@ export default function ScrapeLeadsClient({
         setBatchSize(settingsRes.batchSize);
       }
       if (sbLeads) {
-        setCrmLeads((prev) => {
-          const map = new Map<string, CRMLead>();
-          prev.forEach((l) => map.set(l.id || l.contact, l));
-          sbLeads.forEach((l) => {
-            const k = l.id || l.contact;
-            map.set(k, { ...(map.get(k) || {}), ...l });
-          });
-          return Array.from(map.values());
-        });
+        setCrmLeads(sbLeads);
       }
     } finally {
       setIsSyncing(false);
@@ -262,10 +258,17 @@ export default function ScrapeLeadsClient({
   useEffect(() => {
     if (!isMounted) return;
     try {
-      localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
-      localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
-      localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
-      localStorage.setItem("leadflow_template_overrides_v1", JSON.stringify(leadTemplateOverrides));
+      if (crmLeads.length > 0) localStorage.setItem("leadflow_crm_leads", JSON.stringify(crmLeads));
+      else localStorage.removeItem("leadflow_crm_leads");
+      if (calledIds.size > 0) localStorage.setItem("leadflow_called_ids", JSON.stringify(Array.from(calledIds)));
+      else localStorage.removeItem("leadflow_called_ids");
+      if (starredIds.size > 0) localStorage.setItem("leadflow_starred_ids", JSON.stringify(Array.from(starredIds)));
+      else localStorage.removeItem("leadflow_starred_ids");
+      if (Object.keys(leadTemplateOverrides).length > 0) {
+        localStorage.setItem("leadflow_template_overrides_v1", JSON.stringify(leadTemplateOverrides));
+      } else {
+        localStorage.removeItem("leadflow_template_overrides_v1");
+      }
       saveOfferSettings(offerConfig);
     } catch {}
   }, [isMounted, crmLeads, calledIds, starredIds, leadTemplateOverrides, offerConfig]);
@@ -690,6 +693,41 @@ export default function ScrapeLeadsClient({
       flashSync(`Deleted ${batch.count} lead${batch.count === 1 ? "" : "s"}`);
     } finally {
       setDeletingBatchKey(null);
+    }
+  }
+
+  async function handleResetAllWorkspace() {
+    setIsResettingAll(true);
+    setScrapeError(null);
+    setScrapeNotice(null);
+
+    try {
+      if (isSupabaseConfigured) {
+        const res = await deleteAllLeadsFromSupabase();
+        if (!res.ok) {
+          setScrapeError(`Failed to clear saved leads in Supabase: ${res.error || "Unknown error"}`);
+          return;
+        }
+      }
+
+      clearCachedLeadState();
+      setCrmLeads([]);
+      setSelectedCrmLead(null);
+      setCalledIds(new Set());
+      setStarredIds(new Set());
+      setLeadTemplateOverrides({});
+      setActiveBatchKey(null);
+      setShowAllLeads(false);
+      setConfirmDeleteBatchKey(null);
+      setConfirmResetAll(false);
+      setCityFilter("all");
+      setNicheFilter("all");
+      setStatusFilter("all");
+      setSearchFilter("");
+      setScrapeNotice("Cleared all saved leads, scrape batches, and local cache. Ready for a fresh start.");
+      flashSync("Workspace reset");
+    } finally {
+      setIsResettingAll(false);
     }
   }
 
@@ -1148,6 +1186,51 @@ export default function ScrapeLeadsClient({
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Reset / Delete All Saved Leads & Batches */}
+              {crmLeads.length > 0 && (
+                <div className="mt-3 border-t border-[#ECEEF2] pt-3">
+                  {confirmResetAll ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2.5">
+                      <p className="text-[11px] font-semibold text-rose-800">
+                        Delete all {crmLeads.length} saved leads &amp; {batches.length} batches? Agency settings stay intact.
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isResettingAll}
+                          onClick={handleResetAllWorkspace}
+                          className="cursor-pointer rounded-full bg-rose-600 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          {isResettingAll ? "Clearing..." : "Yes, Delete All"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isResettingAll}
+                          onClick={() => setConfirmResetAll(false)}
+                          className="cursor-pointer rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-400">
+                        Start fresh (keeps Agency &amp; QR settings)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetAll(true)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FAFBFB] px-3 py-1 text-[11px] font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Reset All Leads &amp; Batches
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -1945,7 +1945,7 @@ export default function LeadDashboardClient({
                     setOverviewFilter(overviewFilter === "pending" ? "all" : "pending");
                     setCurrentPage(1);
                   }}
-                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#F7D774] p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[20px] sm:p-5 ${
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#F7D774] p-3 text-left shadow-2xs ring-1 ring-black/5 transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[22px] sm:p-5 ${
                     overviewFilter === "pending" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
@@ -1977,7 +1977,7 @@ export default function LeadDashboardClient({
                       setCurrentPage(1);
                     }
                   }}
-                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#CEDCEB] p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[20px] sm:p-5 ${
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#CEDCEB] p-3 text-left shadow-2xs ring-1 ring-black/5 transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[22px] sm:p-5 ${
                     overviewFilter === "msg_sent" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
@@ -2035,7 +2035,7 @@ export default function LeadDashboardClient({
                     setOverviewFilter(overviewFilter === "replied" ? "all" : "replied");
                     setCurrentPage(1);
                   }}
-                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#E2D8EB] p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[20px] sm:p-5 ${
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#E2D8EB] p-3 text-left shadow-2xs ring-1 ring-black/5 transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[22px] sm:p-5 ${
                     overviewFilter === "replied" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
@@ -2304,7 +2304,7 @@ export default function LeadDashboardClient({
                     ))}
                   </div>
                 ) : leads.length === 0 ? (
-                  <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-6 text-center sm:p-8">
+                  <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-7 text-center shadow-2xs sm:rounded-[22px] sm:p-9">
                     <p className="text-sm font-semibold text-[#1D1E22]">No leads in your workspace yet</p>
                     <p className="mt-1 text-xs text-slate-500">
                       Tap <span className="font-semibold text-[#1D1E22]">+ Scrape</span> in the top bar to pull local business contacts into your outreach queue.
@@ -2357,7 +2357,7 @@ export default function LeadDashboardClient({
                     onSwitchToList={() => setQueueViewMode("list")}
                   />
                 ) : filteredLeads.length === 0 ? (
-                  <div className="rounded-2xl bg-[#F7F8F9] p-8 text-center">
+                  <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-8 text-center shadow-2xs sm:rounded-[22px]">
                     <p className="text-sm font-semibold text-[#1D1E22]">No leads match this filter</p>
                     <button
                       type="button"
@@ -2374,12 +2374,12 @@ export default function LeadDashboardClient({
                     </button>
                   </div>
                 ) : (
-                  <div>
-                    <div className="hidden sm:flex items-center justify-between border-b border-[#F1F3F5] px-3 pb-2 text-[11px] font-medium text-slate-400">
+                  <div className="space-y-2.5">
+                    <div className="hidden sm:flex items-center justify-between px-3 pb-1 text-[11px] font-medium text-slate-400">
                       <span>Business</span>
                       <span>Phone · Stage · Action</span>
                     </div>
-                    <div className="divide-y divide-[#F3F4F6]">
+                    <div className="space-y-2.5">
                       {paginatedLeads.map(({ lead, index, niche }) => {
                         const crm = getCrmForLead(lead);
                         const isSent = Boolean(crm?.msg_sent || openedIds.has(lead.id));
@@ -2415,7 +2415,7 @@ export default function LeadDashboardClient({
                               setOpenDrawerInOverride(false);
                               setSelectedLead(lead);
                             }}
-                            className="lead-row group flex cursor-pointer flex-col gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
+                            className="lead-row group flex cursor-pointer flex-col gap-3 rounded-2xl border border-[#ECEEF2] bg-white p-3.5 shadow-[0_1px_3px_rgba(18,22,28,0.03)] transition hover:border-[#D5D9E0] hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between sm:px-4"
                           >
                             {/* Line 1: Serial Badge + Business Name + Category / QR Badge + Star */}
                             <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
@@ -3173,8 +3173,8 @@ export default function LeadDashboardClient({
             </div>
           </div>
 
-          {/* Daily Batch Schedule Section (Matching My Agenda) */}
-          <div className="space-y-3.5">
+          {/* Daily Batch Schedule Section */}
+          <div className="space-y-3.5 rounded-2xl border border-[#E6E8EC] bg-white/90 p-4 shadow-2xs">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#1D1E22]">Daily Batch</h3>
               <button
@@ -3186,8 +3186,8 @@ export default function LeadDashboardClient({
               </button>
             </div>
 
-            {/* 7-Pill Batch / Day Strip (Dark pill marks active batch) */}
-            <div className="grid grid-cols-5 gap-1.5 rounded-2xl bg-white/75 p-2 text-center">
+            {/* 5-Pill Batch Strip (Dark pill marks active batch) */}
+            <div className="grid grid-cols-5 gap-1.5 rounded-xl bg-[#F7F8F9] p-1.5 text-center">
               {[1, 2, 3, 4, 5].map((bNum) => {
                 const isActive = bNum === activeBatchNum;
                 return (

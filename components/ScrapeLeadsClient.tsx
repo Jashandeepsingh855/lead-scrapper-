@@ -1156,7 +1156,7 @@ export default function ScrapeLeadsClient({
             {/* Scraper Form Card */}
             <form
               onSubmit={handleRunScraper}
-              className="scrape-card lg:col-span-7 flex flex-col justify-between gap-4 rounded-[22px] border border-[#E6E8EC] bg-[#FAFBFB] p-5"
+              className="scrape-card lg:col-span-7 flex flex-col justify-between gap-4 rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-4 shadow-2xs sm:rounded-[22px] sm:p-5"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
@@ -1212,7 +1212,7 @@ export default function ScrapeLeadsClient({
                       value={queryText}
                       onChange={(e) => setQueryText(e.target.value)}
                       placeholder="e.g. clothing stores, cafes..."
-                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22] sm:text-xs"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
                   </div>
 
@@ -1226,7 +1226,7 @@ export default function ScrapeLeadsClient({
                       value={cityInput}
                       onChange={(e) => setCityInput(e.target.value)}
                       placeholder="e.g. Jaipur"
-                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22] sm:text-xs"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
                   </div>
 
@@ -1256,7 +1256,7 @@ export default function ScrapeLeadsClient({
                       }}
                       onBlur={() => commitMaxResultsDraft(maxResultsDraft)}
                       placeholder="20"
-                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
                     {maxClampHint && (
                       <p className="text-[11px] font-semibold text-[#78350F]">{maxClampHint}</p>
@@ -1298,7 +1298,7 @@ export default function ScrapeLeadsClient({
             </form>
 
             {/* Scrape History Card */}
-            <div className="scrape-card lg:col-span-5 flex flex-col rounded-[22px] border border-[#E6E8EC] bg-white p-5">
+            <div className="scrape-card lg:col-span-5 flex flex-col rounded-2xl border border-[#ECEEF2] bg-white p-4 shadow-2xs sm:rounded-[22px] sm:p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <History className="h-4 w-4 text-[#1D1E22]" />
@@ -1493,7 +1493,7 @@ export default function ScrapeLeadsClient({
           </div>
 
           {/* FILTER, SORT & OUTREACH WORKSPACE */}
-          <section className="space-y-3 rounded-[22px] border border-[#ECEEF2] bg-white p-4 sm:p-5">
+          <section className="space-y-3.5 rounded-2xl border border-[#ECEEF2] bg-white p-4 shadow-2xs sm:rounded-[22px] sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-base font-bold text-[#1D1E22]">
@@ -1656,14 +1656,14 @@ export default function ScrapeLeadsClient({
             </div>
 
             {visibleLeads.length === 0 ? (
-              <div className="rounded-2xl bg-[#FAFBFB] p-10 text-center">
+              <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-10 text-center shadow-2xs">
                 <p className="text-sm font-semibold text-[#1D1E22]">No leads match your filters</p>
                 <p className="mt-1 text-xs text-slate-500">
                   Run a scrape above or reset your batch/city/niche filters.
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-[#F3F4F6]">
+              <div className="space-y-2.5">
                 {visibleLeads.map(({ crm, scraped, nicheCategory, opportunity, serialNumber }) => {
                   const nicheMeta = getNicheMeta(nicheCategory);
                   const override = leadTemplateOverrides[crm.id];
@@ -1689,7 +1689,7 @@ export default function ScrapeLeadsClient({
                         setOpenDrawerInOverride(false);
                         setSelectedCrmLead(crm);
                       }}
-                      className="flex cursor-pointer flex-col gap-3 rounded-xl px-2.5 py-3 transition hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
+                      className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-[#ECEEF2] bg-white p-3.5 shadow-[0_1px_3px_rgba(18,22,28,0.03)] transition hover:border-[#D5D9E0] hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between sm:px-4"
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                         <div

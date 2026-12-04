@@ -17,6 +17,7 @@ import {
   Key,
   Layers,
   LogOut,
+  Menu,
   PhoneCall,
   RefreshCw,
   RotateCcw,
@@ -157,6 +158,7 @@ export default function ScrapeLeadsClient({
   const [selectedCrmLead, setSelectedCrmLead] = useState<CRMLead | null>(null);
   const [openDrawerInOverride, setOpenDrawerInOverride] = useState(false);
   const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
@@ -774,10 +776,10 @@ export default function ScrapeLeadsClient({
       className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-2 sm:p-4 lg:p-6"
     >
       <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1460px] flex-col overflow-hidden rounded-[22px] bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:rounded-[30px] lg:flex-row">
-        {/* LEFT SOFT STONE NAVIGATION SIDEBAR */}
+        {/* LEFT SOFT STONE NAVIGATION SIDEBAR + MOBILE DRAWER */}
         <aside className="flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2] bg-[#F7F8F9] lg:w-[224px] lg:border-r lg:border-b-0">
           <div>
-            <div className="flex items-center justify-between px-5 pt-5 pb-3 lg:flex-col lg:items-center lg:pt-7 lg:pb-6">
+            <div className="flex items-center justify-between px-4 py-3.5 lg:flex-col lg:items-center lg:px-5 lg:pt-7 lg:pb-6">
               <Link
                 href="/"
                 className="flex items-center gap-2.5 lg:flex-col lg:gap-1.5"
@@ -792,21 +794,33 @@ export default function ScrapeLeadsClient({
                 </span>
               </Link>
 
-              <Link
-                href="/"
-                className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1D1E22] shadow-xs lg:hidden"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
-              </Link>
+              <div className="flex items-center gap-2 lg:hidden">
+                <Link
+                  href="/"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen((v) => !v)}
+                  aria-expanded={mobileNavOpen}
+                  aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#1D1E22] shadow-2xs"
+                >
+                  {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
+            {/* Desktop Sidebar Navigation */}
             <nav
-              className="flex items-center gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-col lg:items-stretch lg:gap-1.5 lg:px-0 lg:py-2"
+              className="hidden lg:flex lg:flex-col lg:items-stretch lg:gap-1.5 lg:py-2"
               aria-label="Scrape navigation"
             >
               <Link
                 href="/"
-                className="flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+                className="mx-3 flex items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
               >
                 <Home className="h-4 w-4 shrink-0" />
                 <span>Overview</span>
@@ -814,11 +828,11 @@ export default function ScrapeLeadsClient({
 
               <Link
                 href="/scrape"
-                className="relative flex shrink-0 items-center gap-3 rounded-xl bg-[#ECEEF1] px-3.5 py-2.5 text-[13px] font-bold text-[#1D1E22] lg:mx-3 lg:px-4"
+                className="relative mx-3 flex items-center gap-3 rounded-xl bg-[#ECEEF1] px-4 py-2.5 text-[13px] font-bold text-[#1D1E22]"
               >
                 <span
                   aria-hidden="true"
-                  className="hidden lg:block absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
+                  className="absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
                 />
                 <Compass className="h-4 w-4 shrink-0" />
                 <span>Scrape</span>
@@ -827,7 +841,7 @@ export default function ScrapeLeadsClient({
               <button
                 type="button"
                 onClick={() => setIsOfferDrawerOpen(true)}
-                className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+                className="mx-3 flex cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
               >
                 <Layers className="h-4 w-4 shrink-0" />
                 <span>Category Templates</span>
@@ -836,12 +850,78 @@ export default function ScrapeLeadsClient({
               <button
                 type="button"
                 onClick={() => setIsKeyModalOpen(true)}
-                className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
+                className="mx-3 flex cursor-pointer items-center gap-3 rounded-xl px-4 py-2.5 text-left text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
               >
                 <Key className="h-4 w-4 shrink-0" />
                 <span>API Keys ({totalKeysConfigured + customKeys.length})</span>
               </button>
             </nav>
+
+            {/* Mobile Collapsible Hamburger Menu */}
+            {mobileNavOpen && (
+              <div className="space-y-3 border-t border-[#ECEEF2] bg-[#F7F8F9] px-3 py-3 lg:hidden">
+                <nav className="grid grid-cols-2 gap-1.5" aria-label="Mobile scrape navigation">
+                  <Link
+                    href="/"
+                    onClick={() => setMobileNavOpen(false)}
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                  >
+                    <Home className="h-4 w-4 shrink-0" />
+                    <span>Overview</span>
+                  </Link>
+                  <Link
+                    href="/scrape"
+                    onClick={() => setMobileNavOpen(false)}
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1D1E22] px-3 py-2 text-xs font-bold text-white"
+                  >
+                    <Compass className="h-4 w-4 shrink-0 text-[#F7D774]" />
+                    <span>Scrape Leads</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOfferDrawerOpen(true);
+                      setMobileNavOpen(false);
+                    }}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                  >
+                    <Layers className="h-4 w-4 shrink-0" />
+                    <span>Templates</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsKeyModalOpen(true);
+                      setMobileNavOpen(false);
+                    }}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                  >
+                    <Key className="h-4 w-4 shrink-0" />
+                    <span>API Keys ({totalKeysConfigured + customKeys.length})</span>
+                  </button>
+                </nav>
+
+                <div className="flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2.5 text-xs ring-1 ring-[#ECEEF2]">
+                  <span className="truncate font-semibold text-[#1D1E22]">
+                    {String(
+                      authUser?.user_metadata?.full_name ||
+                        initialUser.fullName ||
+                        authUser?.email ||
+                        initialUser.email ||
+                        "LeadFlow Workspace"
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#222428] px-3 py-1.5 text-[11px] font-semibold text-white"
+                  >
+                    <LogOut className="h-3 w-3 text-[#F7D774]" />
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="hidden lg:flex flex-col gap-2 px-5 pb-6 pt-4">
@@ -1316,22 +1396,22 @@ export default function ScrapeLeadsClient({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+                <div className="relative col-span-2 sm:w-48">
                   <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={searchFilter}
                     onChange={(e) => setSearchFilter(e.target.value)}
                     placeholder="Search leads..."
-                    className="w-44 rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25"
+                    className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:py-1.5"
                   />
                 </div>
 
                 <select
                   value={cityFilter}
                   onChange={(e) => setCityFilter(e.target.value)}
-                  className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  className="w-full rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
                   aria-label="Filter by city"
                 >
                   <option value="all">All Cities ({uniqueCities.length})</option>
@@ -1345,7 +1425,7 @@ export default function ScrapeLeadsClient({
                 <select
                   value={nicheFilter}
                   onChange={(e) => setNicheFilter(e.target.value as NicheFilter)}
-                  className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  className="w-full rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
                   aria-label="Filter by niche"
                 >
                   <option value="all">All Niches</option>
@@ -1359,7 +1439,7 @@ export default function ScrapeLeadsClient({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as ScrapeStatusFilter)}
-                  className="rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  className="w-full rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
                   aria-label="Filter by outreach status"
                 >
                   <option value="all">All Statuses</option>
@@ -1374,7 +1454,7 @@ export default function ScrapeLeadsClient({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as ScrapeSortField)}
-                  className="rounded-full bg-[#CEDCEB]/65 px-3 py-1.5 text-xs font-bold text-[#1D1E22] outline-none"
+                  className="w-full rounded-full bg-[#CEDCEB]/65 px-3 py-2 text-xs font-bold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
                   aria-label="Sort leads"
                 >
                   <option value="newest">Sort: Newest</option>
@@ -1484,68 +1564,70 @@ export default function ScrapeLeadsClient({
                           })}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
-                            {scraped.phone}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(scraped.phone).catch(() => {});
-                              setCopiedId(crm.id);
-                              setTimeout(() => setCopiedId(null), 1200);
-                            }}
-                            className="rounded-full p-1 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
-                            title="Copy phone"
-                          >
-                            {copiedId === crm.id ? (
-                              <Check className="h-3 w-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                          </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 sm:justify-end sm:pt-0">
+                          <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
+                            <span>{scraped.phone}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(scraped.phone).catch(() => {});
+                                setCopiedId(crm.id);
+                                setTimeout(() => setCopiedId(null), 1200);
+                              }}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22] sm:h-auto sm:w-auto sm:p-1"
+                              title="Copy phone"
+                            >
+                              {copiedId === crm.id ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenDrawerInOverride(true);
-                              setSelectedCrmLead(crm);
-                            }}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition ${
-                              override
-                                ? "bg-[#F7D774] text-[#1D1E22]"
-                                : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                            }`}
-                          >
-                            <SlidersHorizontal className="h-3 w-3" />
-                            {override ? "Overridden" : "Override"}
-                          </button>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenDrawerInOverride(true);
+                                setSelectedCrmLead(crm);
+                              }}
+                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition sm:min-h-0 ${
+                                override
+                                  ? "bg-[#F7D774] text-[#1D1E22]"
+                                  : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                              }`}
+                            >
+                              <SlidersHorizontal className="h-3 w-3" />
+                              {override ? "Overridden" : "Override"}
+                            </button>
 
-                          <a
-                            href={telUrl}
-                            onClick={() => handleDirectCall(scraped)}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
-                              isCalled
-                                ? "bg-[#E9F7EF] text-[#14532D]"
-                                : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
-                            }`}
-                          >
-                            <PhoneCall className="h-3 w-3" />
-                            {isCalled ? "Called" : "Call"}
-                          </a>
+                            <a
+                              href={telUrl}
+                              onClick={() => handleDirectCall(scraped)}
+                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition sm:min-h-0 ${
+                                isCalled
+                                  ? "bg-[#E9F7EF] text-[#14532D]"
+                                  : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
+                              }`}
+                            >
+                              <PhoneCall className="h-3 w-3" />
+                              {isCalled ? "Called" : "Call"}
+                            </a>
 
-                          <button
-                            type="button"
-                            onClick={() => handleSendWhatsApp(scraped, "desktop")}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
-                              crm.msg_sent
-                                ? "bg-[#E9F7EF] text-[#14532D]"
-                                : "bg-[#222428] text-white hover:bg-[#141518]"
-                            }`}
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            {crm.msg_sent ? "Sent" : "WA Cold"}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSendWhatsApp(scraped, "desktop")}
+                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition sm:min-h-0 ${
+                                crm.msg_sent
+                                  ? "bg-[#E9F7EF] text-[#14532D]"
+                                  : "bg-[#222428] text-white hover:bg-[#141518]"
+                              }`}
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              {crm.msg_sent ? "Sent" : "WA Cold"}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>

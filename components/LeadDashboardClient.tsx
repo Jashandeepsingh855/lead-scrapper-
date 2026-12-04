@@ -26,6 +26,7 @@ import {
   Layers,
   ListChecks,
   LogOut,
+  Menu,
   MessageSquare,
   MoreHorizontal,
   PhoneCall,
@@ -39,6 +40,7 @@ import {
   Trash2,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
 import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead, CRMStatusFilter } from "@/lib/crm-types";
@@ -141,6 +143,7 @@ export default function LeadDashboardClient({
   const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState(false);
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<ScrapedLead | null>(null);
   const [showSearchInput, setShowSearchInput] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1168,136 +1171,218 @@ export default function LeadDashboardClient({
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-2 sm:p-4 lg:p-6">
       <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1460px] flex-col overflow-hidden rounded-[22px] bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:rounded-[30px] lg:flex-row">
-        {/* LEFT SOFT STONE NAVIGATION RAIL */}
+        {/* LEFT SOFT STONE NAVIGATION RAIL + MOBILE DRAWER */}
         <aside className="flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2] bg-[#F7F8F9] lg:w-[224px] lg:border-r lg:border-b-0">
-          <div>
-            {/* Brand Header + Mobile Quick Scrape */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-3 lg:flex-col lg:items-center lg:pt-7 lg:pb-6">
-              <button
-                type="button"
-                onClick={() => {
+          {(() => {
+            const navItems = [
+              {
+                id: "overview" as const,
+                label: "Overview",
+                icon: Home,
+                active: navView === "overview" && overviewFilter !== "followup_due",
+                onClick: () => {
                   setNavView("overview");
-                  setOverviewFilter("all");
-                }}
-                className="flex cursor-pointer items-center gap-2.5 lg:flex-col lg:gap-1.5"
-                title="LeadFlow Studio"
-              >
-                <span className="flex items-center -space-x-1.5" aria-hidden="true">
-                  <span className="h-5 w-5 rounded-full bg-[#F5C954]" />
-                  <span className="h-5 w-5 rounded-full bg-[#1D1E22]" />
-                </span>
-                <span className="text-base font-extrabold tracking-tight text-[#1D1E22]">
-                  LeadFlow
-                </span>
-              </button>
+                  if (overviewFilter === "followup_due") setOverviewFilter("all");
+                  setMobileNavOpen(false);
+                },
+              },
+              {
+                id: "pipeline" as const,
+                label: "Pipeline List",
+                icon: ListChecks,
+                active: navView === "pipeline",
+                onClick: () => {
+                  setNavView("pipeline");
+                  setMobileNavOpen(false);
+                },
+              },
+              {
+                id: "followup" as const,
+                label: "Follow-ups",
+                icon: Clock,
+                badge: followUpDueCount > 0 ? followUpDueCount : undefined,
+                active: navView === "overview" && overviewFilter === "followup_due",
+                onClick: () => {
+                  setNavView("overview");
+                  setOverviewFilter("followup_due");
+                  setMobileNavOpen(false);
+                },
+              },
+              {
+                id: "analytics" as const,
+                label: "Analytics",
+                icon: BarChart3,
+                active: navView === "analytics",
+                onClick: () => {
+                  setNavView("analytics");
+                  setMobileNavOpen(false);
+                },
+              },
+              {
+                id: "offers" as const,
+                label: "Offer Presets",
+                icon: Layers,
+                active: isOfferDrawerOpen,
+                onClick: () => {
+                  setIsOfferDrawerOpen(true);
+                  setMobileNavOpen(false);
+                },
+              },
+              {
+                id: "settings" as const,
+                label: "Exports & Sync",
+                icon: SlidersHorizontal,
+                active: navView === "settings",
+                onClick: () => {
+                  setNavView("settings");
+                  setMobileNavOpen(false);
+                },
+              },
+            ];
 
-              <Link
-                href="/scrape"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 py-2 text-xs font-semibold text-white lg:hidden"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Scrape
-              </Link>
-            </div>
-
-            {/* Navigation Items (Flush-Left Active Indicator + Subtle Pill) */}
-            <nav
-              className="flex items-center gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-col lg:items-stretch lg:gap-1.5 lg:px-0 lg:py-2"
-              aria-label="Workspace navigation"
-            >
-              {[
-                {
-                  id: "overview" as const,
-                  label: "Overview",
-                  icon: Home,
-                  active: navView === "overview" && overviewFilter !== "followup_due",
-                  onClick: () => {
-                    setNavView("overview");
-                    if (overviewFilter === "followup_due") setOverviewFilter("all");
-                  },
-                },
-                {
-                  id: "pipeline" as const,
-                  label: "Pipeline List",
-                  icon: ListChecks,
-                  active: navView === "pipeline",
-                  onClick: () => setNavView("pipeline"),
-                },
-                {
-                  id: "followup" as const,
-                  label: "Follow-ups",
-                  icon: Clock,
-                  badge: followUpDueCount > 0 ? followUpDueCount : undefined,
-                  active: navView === "overview" && overviewFilter === "followup_due",
-                  onClick: () => {
-                    setNavView("overview");
-                    setOverviewFilter("followup_due");
-                  },
-                },
-                {
-                  id: "analytics" as const,
-                  label: "Analytics",
-                  icon: BarChart3,
-                  active: navView === "analytics",
-                  onClick: () => setNavView("analytics"),
-                },
-                {
-                  id: "offers" as const,
-                  label: "Offer Presets",
-                  icon: Layers,
-                  active: isOfferDrawerOpen,
-                  onClick: () => setIsOfferDrawerOpen(true),
-                },
-                {
-                  id: "settings" as const,
-                  label: "Exports & Sync",
-                  icon: SlidersHorizontal,
-                  active: navView === "settings",
-                  onClick: () => setNavView("settings"),
-                },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
+            return (
+              <div>
+                {/* Brand Header + Mobile Controls */}
+                <div className="flex items-center justify-between px-4 py-3.5 lg:flex-col lg:items-center lg:px-5 lg:pt-7 lg:pb-6">
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={item.onClick}
-                    className={`relative flex shrink-0 cursor-pointer items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[13px] transition-all lg:mx-3 lg:px-4 ${
-                      item.active
-                        ? "bg-[#ECEEF1] font-bold text-[#1D1E22]"
-                        : "font-medium text-slate-500 hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
-                    }`}
+                    onClick={() => {
+                      setNavView("overview");
+                      setOverviewFilter("all");
+                      setMobileNavOpen(false);
+                    }}
+                    className="flex cursor-pointer items-center gap-2.5 lg:flex-col lg:gap-1.5"
+                    title="LeadFlow Studio"
                   >
-                    {item.active && (
-                      <span
-                        aria-hidden="true"
-                        className="hidden lg:block absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
-                      />
-                    )}
-                    <span className="flex items-center gap-3">
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
+                    <span className="flex items-center -space-x-1.5" aria-hidden="true">
+                      <span className="h-5 w-5 rounded-full bg-[#F5C954]" />
+                      <span className="h-5 w-5 rounded-full bg-[#1D1E22]" />
                     </span>
-                    {typeof item.badge === "number" && (
-                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1D1E22] px-1.5 font-mono text-[10px] font-bold tabular-nums text-white">
-                        {item.badge}
-                      </span>
-                    )}
+                    <span className="text-base font-extrabold tracking-tight text-[#1D1E22]">
+                      LeadFlow
+                    </span>
                   </button>
-                );
-              })}
 
-              <Link
-                href="/scrape"
-                className="flex shrink-0 items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-500 transition-all hover:bg-[#F0F1F4] hover:text-[#1D1E22] lg:mx-3 lg:px-4"
-              >
-                <span className="flex items-center gap-3">
-                  <Compass className="h-4 w-4 shrink-0" />
-                  <span>Scrape</span>
-                </span>
-              </Link>
-            </nav>
-          </div>
+                  <div className="flex items-center gap-2 lg:hidden">
+                    <Link
+                      href="/scrape"
+                      className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Scrape
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setMobileNavOpen((v) => !v)}
+                      aria-expanded={mobileNavOpen}
+                      aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+                      className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#1D1E22] shadow-2xs"
+                    >
+                      {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Desktop Left Sidebar Nav */}
+                <nav
+                  className="hidden lg:flex lg:flex-col lg:items-stretch lg:gap-1.5 lg:py-2"
+                  aria-label="Workspace navigation"
+                >
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={item.onClick}
+                        className={`relative mx-3 flex cursor-pointer items-center justify-between gap-2.5 rounded-xl px-4 py-2.5 text-left text-[13px] transition-all ${
+                          item.active
+                            ? "bg-[#ECEEF1] font-bold text-[#1D1E22]"
+                            : "font-medium text-slate-500 hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
+                        }`}
+                      >
+                        {item.active && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
+                          />
+                        )}
+                        <span className="flex items-center gap-3">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </span>
+                        {typeof item.badge === "number" && (
+                          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#1D1E22] px-1.5 font-mono text-[10px] font-bold tabular-nums text-white">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  <Link
+                    href="/scrape"
+                    className="mx-3 flex items-center justify-between gap-2.5 rounded-xl px-4 py-2.5 text-left text-[13px] font-medium text-slate-500 transition-all hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
+                  >
+                    <span className="flex items-center gap-3">
+                      <Compass className="h-4 w-4 shrink-0" />
+                      <span>Scrape</span>
+                    </span>
+                  </Link>
+                </nav>
+
+                {/* Mobile Collapsible Hamburger Menu */}
+                {mobileNavOpen && (
+                  <nav
+                    className="border-t border-[#ECEEF2] bg-[#F7F8F9] px-3 py-3 lg:hidden"
+                    aria-label="Mobile workspace navigation"
+                  >
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                      {navItems.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={item.onClick}
+                            className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
+                              item.active
+                                ? "bg-[#1D1E22] font-bold text-white"
+                                : "bg-white font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Icon className="h-4 w-4 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {typeof item.badge === "number" && (
+                              <span
+                                className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold tabular-nums ${
+                                  item.active
+                                    ? "bg-[#F7D774] text-[#1D1E22]"
+                                    : "bg-[#1D1E22] text-white"
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      <Link
+                        href="/scrape"
+                        onClick={() => setMobileNavOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#FAF4E6] px-3 py-2 text-xs font-bold text-[#1D1E22] ring-1 ring-[#F2E6CA]"
+                      >
+                        <Compass className="h-4 w-4 shrink-0" />
+                        <span>Scrape Leads</span>
+                      </Link>
+                    </div>
+                  </nav>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Bottom Scraper Card (Inspired by Mindease Promo Card) */}
           <div className="hidden lg:flex flex-col items-center px-5 pb-7 pt-4 text-center">
@@ -1585,9 +1670,9 @@ export default function LeadDashboardClient({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+                    <div className="relative w-full sm:w-48">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                       <input
                         type="text"
                         value={tableFilter}
@@ -1597,7 +1682,7 @@ export default function LeadDashboardClient({
                         }}
                         placeholder="Search business or phone..."
                         aria-label="Search leads by business name or phone"
-                        className="w-44 rounded-full bg-[#F3F4F6] py-1 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:w-48"
+                        className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:py-1.5"
                       />
                     </div>
 
@@ -1608,7 +1693,7 @@ export default function LeadDashboardClient({
                         setCurrentPage(1);
                       }}
                       aria-label="Filter outreach queue by city"
-                      className="cursor-pointer rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] outline-none hover:bg-[#E7E9EE]"
+                      className="w-full cursor-pointer rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none hover:bg-[#E7E9EE] sm:w-auto sm:py-1.5"
                     >
                       <option value="all">
                         All Cities{overviewCities.length > 0 ? ` (${overviewCities.length})` : ""}
@@ -1620,28 +1705,30 @@ export default function LeadDashboardClient({
                       ))}
                     </select>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSortByOpportunity((v) => !v);
-                        setCurrentPage(1);
-                      }}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
-                        sortByOpportunity
-                          ? "bg-[#CEDCEB] text-[#1D1E22]"
-                          : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                      }`}
-                      title="Prioritize businesses needing Review QR or Digital Hub"
-                    >
-                      Sort by Opportunity
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNavView("pipeline")}
-                      className="cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
-                    >
-                      Full Pipeline List →
-                    </button>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSortByOpportunity((v) => !v);
+                          setCurrentPage(1);
+                        }}
+                        className={`min-h-[36px] cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition sm:min-h-0 sm:py-1 ${
+                          sortByOpportunity
+                            ? "bg-[#CEDCEB] text-[#1D1E22]"
+                            : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                        }`}
+                        title="Prioritize businesses needing Review QR or Digital Hub"
+                      >
+                        Sort by Opportunity
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNavView("pipeline")}
+                        className="min-h-[36px] cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6] sm:min-h-0 sm:py-1"
+                      >
+                        Full Pipeline List →
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1885,31 +1972,31 @@ export default function LeadDashboardClient({
                                 })}
                               </div>
 
-                              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 sm:justify-end sm:pt-0">
                                 <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
                                   <span>{lead.phone}</span>
                                   <button
                                     type="button"
                                     onClick={() => handleCopyPhone(lead)}
-                                    className="rounded-full p-1 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22] sm:h-auto sm:w-auto sm:p-1"
                                     title="Copy phone"
                                   >
                                     {copiedId === lead.id ? (
-                                      <Check className="h-3 w-3 text-emerald-600" />
+                                      <Check className="h-3.5 w-3.5 text-emerald-600" />
                                     ) : (
-                                      <Copy className="h-3 w-3" />
+                                      <Copy className="h-3.5 w-3.5" />
                                     )}
                                   </button>
                                 </div>
 
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setOpenDrawerInOverride(true);
                                       setSelectedLead(lead);
                                     }}
-                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 sm:min-h-0 ${
                                       hasOverride
                                         ? "bg-[#F7D774] text-[#1D1E22]"
                                         : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
@@ -1927,7 +2014,7 @@ export default function LeadDashboardClient({
                                   <a
                                     href={telUrl}
                                     onClick={() => handleDirectCall(lead)}
-                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 sm:min-h-0 ${
                                       isCalled
                                         ? "bg-[#E9F7EF] text-[#14532D] ring-1 ring-[#14532D]/20"
                                         : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
@@ -1941,7 +2028,7 @@ export default function LeadDashboardClient({
                                   <button
                                     type="button"
                                     onClick={() => handleSendWhatsApp(lead, "desktop")}
-                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition active:scale-95 sm:min-h-0 ${
                                       isSent
                                         ? "bg-[#E9F7EF] text-[#14532D]"
                                         : "bg-[#222428] text-white hover:bg-[#141518]"
@@ -1955,7 +2042,7 @@ export default function LeadDashboardClient({
                                   <button
                                     type="button"
                                     onClick={() => toggleStar(lead.id)}
-                                    className="cursor-pointer rounded-full p-1 text-slate-300 transition hover:bg-[#F3F4F6] hover:text-amber-400"
+                                    className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-slate-300 transition hover:bg-[#F3F4F6] hover:text-amber-400 sm:h-auto sm:w-auto sm:p-1"
                                     title={isStarred ? "Unstar lead" : "Star lead"}
                                   >
                                     <Star
@@ -1973,8 +2060,8 @@ export default function LeadDashboardClient({
                     </div>
 
                     {/* Pagination Controls + Pipeline Shortcut */}
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F3F5] pt-3">
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                    <div className="mt-3 flex flex-col gap-2.5 border-t border-[#F1F3F5] pt-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 sm:justify-start sm:gap-3">
                         <span className="font-mono font-semibold tabular-nums text-[#1D1E22]">
                           Showing {pageStart + 1}–{Math.min(pageStart + LEADS_PER_PAGE, filteredLeads.length)} of{" "}
                           {filteredLeads.length}
@@ -1989,48 +2076,50 @@ export default function LeadDashboardClient({
                       </div>
 
                       {totalPages > 1 && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1 sm:justify-end">
                           <button
                             type="button"
                             disabled={safePage <= 1}
                             onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
                           >
                             <ChevronLeft className="h-3.5 w-3.5" />
                             Prev
                           </button>
 
-                          {Array.from({ length: totalPages }, (_, i) => i + 1)
-                            .filter(
-                              (p) =>
-                                p === 1 ||
-                                p === totalPages ||
-                                Math.abs(p - safePage) <= 1
-                            )
-                            .map((p, idx, arr) => (
-                              <React.Fragment key={p}>
-                                {idx > 0 && arr[idx - 1] !== p - 1 && (
-                                  <span className="px-1 text-xs text-slate-400">…</span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setCurrentPage(p)}
-                                  className={`h-7 min-w-7 cursor-pointer rounded-full px-2 font-mono text-xs font-bold tabular-nums transition ${
-                                    safePage === p
-                                      ? "bg-[#1D1E22] text-white"
-                                      : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE]"
-                                  }`}
-                                >
-                                  {p}
-                                </button>
-                              </React.Fragment>
-                            ))}
+                          <div className="flex items-center gap-1">
+                            {Array.from({ length: totalPages }, (_, i) => i + 1)
+                              .filter(
+                                (p) =>
+                                  p === 1 ||
+                                  p === totalPages ||
+                                  Math.abs(p - safePage) <= 1
+                              )
+                              .map((p, idx, arr) => (
+                                <React.Fragment key={p}>
+                                  {idx > 0 && arr[idx - 1] !== p - 1 && (
+                                    <span className="px-1 text-xs text-slate-400">…</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setCurrentPage(p)}
+                                    className={`h-8 min-w-8 cursor-pointer rounded-full px-2 font-mono text-xs font-bold tabular-nums transition sm:h-7 sm:min-w-7 ${
+                                      safePage === p
+                                        ? "bg-[#1D1E22] text-white"
+                                        : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE]"
+                                    }`}
+                                  >
+                                    {p}
+                                  </button>
+                                </React.Fragment>
+                              ))}
+                          </div>
 
                           <button
                             type="button"
                             disabled={safePage >= totalPages}
                             onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#E7E9EE] disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
                           >
                             Next
                             <ChevronRight className="h-3.5 w-3.5" />

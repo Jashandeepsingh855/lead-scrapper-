@@ -71,7 +71,7 @@ export function ScrapeModal({
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div
         data-lenis-prevent
-        className="relative z-10 max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[28px] bg-white p-6 shadow-2xl sm:p-7"
+        className="relative z-10 max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-[22px] bg-white p-4 shadow-2xl sm:rounded-[28px] sm:p-7"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-4 border-b border-[#EEF0F4] pb-4">
@@ -392,7 +392,7 @@ export function KeyPoolModal({
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div
         data-lenis-prevent
-        className="relative z-10 w-full max-w-lg rounded-[28px] bg-white p-6 shadow-2xl space-y-4"
+        className="relative z-10 max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-[22px] bg-white p-4 shadow-2xl sm:rounded-[28px] sm:p-6"
       >
         <div className="flex items-center justify-between border-b border-[#EEF0F4] pb-3">
           <div className="flex items-center gap-2.5">
@@ -504,7 +504,10 @@ export function AndroidGuideModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18191C]/60 p-4 backdrop-blur-[3px]">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-md rounded-[28px] bg-white p-6 shadow-2xl space-y-4">
+      <div
+        data-lenis-prevent
+        className="relative z-10 max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-[22px] bg-white p-4 shadow-2xl sm:rounded-[28px] sm:p-6"
+      >
         <div className="flex items-center justify-between border-b border-[#EEF0F4] pb-3">
           <div className="flex items-center gap-2">
             <Smartphone className="h-5 w-5 text-[#18191C]" />

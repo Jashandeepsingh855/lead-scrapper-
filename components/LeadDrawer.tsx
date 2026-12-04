@@ -314,10 +314,10 @@ export default function LeadDrawer({
       <aside
         ref={panelRef}
         data-lenis-prevent
-        className="relative z-10 flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white p-5 shadow-2xl sm:rounded-l-[28px] sm:p-7"
+        className="relative z-10 flex h-[100dvh] w-full max-w-lg flex-col overflow-y-auto bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-l-[28px] sm:p-7"
       >
         {/* Top Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#EEF0F4] pb-5">
+        <div className="flex items-start justify-between gap-3 border-b border-[#EEF0F4] pb-4 sm:gap-4 sm:pb-5">
           <div className="flex min-w-0 items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#18191C] font-mono text-sm font-bold text-[#F7F3E8]">
               {monogram}
@@ -756,11 +756,11 @@ export default function LeadDrawer({
         </div>
 
         {/* Footer Actions: Direct Call + WhatsApp App + wa.me Web */}
-        <div className="mt-5 flex flex-col gap-2.5 border-t border-[#EEF0F4] pt-5 sm:flex-row sm:items-center">
+        <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-[#EEF0F4] pt-4 sm:flex sm:flex-row sm:items-center sm:pt-5">
           <a
             href={telUrl}
             onClick={() => onDirectCall(lead)}
-            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-3 text-xs font-bold transition active:scale-[0.98] ${
+            className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold transition active:scale-[0.98] ${
               isCalled
                 ? "bg-[#E9F7EF] text-[#14532D] ring-1 ring-[#14532D]/25"
                 : "bg-[#F4F5F7] text-[#18191C] hover:bg-[#E5E7EB]"
@@ -786,7 +786,7 @@ export default function LeadDrawer({
                   : "Follow-Up 5d"
               )
             }
-            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#18191C] px-5 py-3 text-xs font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.98]"
+            className="flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#18191C] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.98]"
           >
             <Send className="h-3.5 w-3.5" />
             WhatsApp App
@@ -810,7 +810,7 @@ export default function LeadDrawer({
                   : "Follow-Up 5d"
               );
             }}
-            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#B8D4F8] px-4 py-3 text-xs font-semibold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
+            className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#B8D4F8] px-4 py-2.5 text-xs font-semibold text-[#18191C] transition hover:bg-[#A4C7F5] active:scale-[0.98]"
           >
             <Globe className="h-3.5 w-3.5" />
             wa.me

@@ -200,7 +200,7 @@ export default function OfferSettingsDrawer({
       <aside
         ref={panelRef}
         data-lenis-prevent
-        className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white p-5 shadow-2xl sm:rounded-l-[28px] sm:p-7"
+        className="relative z-10 flex h-[100dvh] w-full max-w-xl flex-col overflow-y-auto bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-l-[28px] sm:p-7"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[#EEF0F4] pb-4">
@@ -693,12 +693,14 @@ export default function OfferSettingsDrawer({
         </div>
 
         {/* Footer */}
-        <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#EEF0F4] pt-4">
-          <span className="text-[11px] font-medium text-slate-500">Changes save automatically</span>
+        <div className="mt-5 flex flex-col-reverse gap-2 border-t border-[#EEF0F4] pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-center text-[11px] font-medium text-slate-500 sm:text-left">
+            Changes save automatically
+          </span>
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-full bg-[#18191C] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#2A2C32]"
+            className="min-h-[42px] w-full cursor-pointer rounded-full bg-[#18191C] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#2A2C32] sm:min-h-0 sm:w-auto"
           >
             Done
           </button>

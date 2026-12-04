@@ -111,7 +111,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@agency.com"
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-3.5 pl-10 text-sm font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-3.5 pl-10 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-sm"
               />
             </div>
           </div>
@@ -130,7 +130,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-10 pl-10 text-sm font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-10 pl-10 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-sm"
               />
               <button
                 type="button"

@@ -240,7 +240,7 @@ export default function CRMTable({
                         defaultValue={lead.notes}
                         placeholder="Add notes…"
                         onBlur={(e) => handleNotesBlur(lead, e.target.value)}
-                        className="w-full rounded-xl border border-transparent bg-transparent px-2.5 py-1.5 text-xs text-slate-700 placeholder-slate-400 outline-none transition focus:border-[#E5E7EB] focus:bg-white"
+                        className="w-full rounded-xl border border-transparent bg-transparent px-2.5 py-1.5 text-base text-slate-700 placeholder-slate-400 outline-none transition focus:border-[#E5E7EB] focus:bg-white sm:text-xs"
                       />
                       {isSaved && (
                         <span className="absolute -top-4 right-1 text-[10px] font-semibold text-emerald-600">
@@ -336,7 +336,7 @@ export default function CRMTable({
                 defaultValue={lead.notes}
                 placeholder="Notes…"
                 onBlur={(e) => handleNotesBlur(lead, e.target.value)}
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3 py-2 text-base text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] sm:text-xs"
               />
 
               <div className="flex items-center gap-2 pt-1">

@@ -495,7 +495,7 @@ export default function LeadDrawer({
               onChange={(e) => setNotes(e.target.value)}
               onBlur={handleNotesCommit}
               placeholder="Add address, owner name, or follow-up note..."
-              className="flex-1 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-xs text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+              className="flex-1 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-base text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
             />
             <button
               type="button"
@@ -619,7 +619,7 @@ export default function LeadDrawer({
                   value={customDemoDraft}
                   onChange={(e) => setCustomDemoDraft(e.target.value)}
                   placeholder="Optional override demo URL for this lead only..."
-                  className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                  className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-base text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] sm:text-xs"
                 />
                 <button
                   type="button"
@@ -671,7 +671,7 @@ export default function LeadDrawer({
                 handleSaveCustomOverride(nextVal, customDemoDraft);
               }
             }}
-            className="w-full resize-none rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 text-sm leading-relaxed text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white"
+            className="w-full resize-none rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 text-base leading-relaxed text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white sm:text-sm"
           />
         </div>
 

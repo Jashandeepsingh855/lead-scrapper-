@@ -333,7 +333,7 @@ export default function OfferSettingsDrawer({
                   value={qr.urlValue}
                   onChange={(e) => qr.onUrlChange(e.target.value)}
                   placeholder={qr.urlPlaceholder}
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3 py-2 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] focus:bg-white"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3 py-2 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
 
                 <div className="flex items-center gap-2 pt-0.5">
@@ -355,7 +355,7 @@ export default function OfferSettingsDrawer({
                       value={qr.imageValue}
                       onChange={(e) => qr.onImageChange(e.target.value)}
                       placeholder="QR image URL (or upload)"
-                      className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] px-2 py-1 text-[11px] text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] px-2 py-1 text-base text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] sm:text-[11px]"
                     />
                     <div className="flex items-center gap-2">
                       <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-[#18191C] hover:underline">
@@ -411,7 +411,7 @@ export default function OfferSettingsDrawer({
               value={config.baseDemoUrl}
               onChange={(e) => onChange({ ...config, baseDemoUrl: e.target.value })}
               placeholder="https://yourdomain.com/demo"
-              className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+              className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
             />
             <p className="text-[10px] text-slate-400">
               Auto-appends ?name=...&amp;city=...&amp;niche=...
@@ -432,7 +432,7 @@ export default function OfferSettingsDrawer({
               value={config.upiId}
               onChange={(e) => onChange({ ...config, upiId: e.target.value })}
               placeholder="yourname@okaxis or pay link"
-              className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+              className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
             />
             <p className="text-[10px] text-slate-400">Included automatically in quotes</p>
           </div>
@@ -456,7 +456,7 @@ export default function OfferSettingsDrawer({
                     const next = Math.max(1, Number(e.target.value) || 20);
                     onBatchSettingsChange(next, batchSize);
                   }}
-                  className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-xs font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white"
+                  className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
               </div>
 
@@ -477,7 +477,7 @@ export default function OfferSettingsDrawer({
                     const next = Math.max(1, Number(e.target.value) || 5);
                     onBatchSettingsChange(dailyLimit, next);
                   }}
-                  className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-xs font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white"
+                  className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
               </div>
             </>
@@ -503,7 +503,7 @@ export default function OfferSettingsDrawer({
                     min={0}
                     value={srv.price}
                     onChange={(e) => handleQuotePriceChange(srv.id, e.target.value)}
-                    className="w-16 font-mono text-xs font-bold tabular-nums text-[#18191C] outline-none"
+                    className="w-16 font-mono text-base font-bold tabular-nums text-[#18191C] outline-none sm:text-xs"
                   />
                 </div>
               </div>
@@ -612,7 +612,7 @@ export default function OfferSettingsDrawer({
                     })
                   }
                   placeholder={config.baseDemoUrl || "Falls back to Base Demo URL if empty"}
-                  className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-medium text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C]"
+                  className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none focus:border-[#18191C] sm:text-xs"
                 />
               </div>
 
@@ -687,7 +687,7 @@ export default function OfferSettingsDrawer({
               rows={5}
               value={currentTemplateValue}
               onChange={(e) => handleTemplateChange(e.target.value)}
-              className="w-full resize-none rounded-2xl border border-[#E5E7EB] bg-white p-3.5 text-xs leading-relaxed text-[#18191C] outline-none focus:border-[#18191C]"
+              className="w-full resize-none rounded-2xl border border-[#E5E7EB] bg-white p-3.5 text-base leading-relaxed text-[#18191C] outline-none focus:border-[#18191C] sm:text-xs"
             />
           </div>
         </div>

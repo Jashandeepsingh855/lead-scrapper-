@@ -785,9 +785,9 @@ export default function ScrapeLeadsClient({
   return (
     <div
       ref={containerRef}
-      className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-0 sm:p-4 lg:p-6"
+      className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#B2B5B8] p-0 sm:p-4 lg:p-6"
     >
-      <div className="mx-auto flex min-h-screen max-w-[1460px] flex-col overflow-x-clip rounded-none bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:min-h-[calc(100vh-3rem)] sm:rounded-[30px] lg:flex-row">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1460px] flex-col overflow-x-clip rounded-none bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:min-h-[calc(100vh-3rem)] sm:rounded-[30px] lg:flex-row">
         {/* LEFT SOFT STONE NAVIGATION SIDEBAR + STICKY MOBILE HEADER + SLIDE-OVER DRAWER */}
         <aside className="sticky top-0 z-30 flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2]/90 bg-white/90 backdrop-blur-md lg:static lg:z-auto lg:w-[224px] lg:border-r lg:border-b-0 lg:bg-[#F7F8F9] lg:backdrop-blur-none">
           <div>
@@ -1121,7 +1121,7 @@ export default function ScrapeLeadsClient({
                       value={queryText}
                       onChange={(e) => setQueryText(e.target.value)}
                       placeholder="e.g. clothing stores, cafes..."
-                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22]"
+                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
                   </div>
 
@@ -1135,7 +1135,7 @@ export default function ScrapeLeadsClient({
                       value={cityInput}
                       onChange={(e) => setCityInput(e.target.value)}
                       placeholder="e.g. Jaipur"
-                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22]"
+                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
                   </div>
 
@@ -1152,7 +1152,7 @@ export default function ScrapeLeadsClient({
                       onChange={(e) =>
                         setMaxResults(Math.min(500, Math.max(1, Number(e.target.value) || 20)))
                       }
-                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-xs font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22]"
+                      className="w-full rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
                   </div>
                 </div>
@@ -1451,7 +1451,7 @@ export default function ScrapeLeadsClient({
                       value={searchFilter}
                       onChange={(e) => setSearchFilter(e.target.value)}
                       placeholder="Search leads..."
-                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25"
+                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:text-xs"
                     />
                   </div>
                   <button
@@ -1479,7 +1479,7 @@ export default function ScrapeLeadsClient({
                   <select
                     value={cityFilter}
                     onChange={(e) => setCityFilter(e.target.value)}
-                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-base font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto sm:text-xs"
                     aria-label="Filter by city"
                   >
                     <option value="all">All Cities ({uniqueCities.length})</option>
@@ -1493,7 +1493,7 @@ export default function ScrapeLeadsClient({
                   <select
                     value={nicheFilter}
                     onChange={(e) => setNicheFilter(e.target.value as NicheFilter)}
-                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-base font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto sm:text-xs"
                     aria-label="Filter by niche"
                   >
                     <option value="all">All Niches</option>
@@ -1507,7 +1507,7 @@ export default function ScrapeLeadsClient({
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value as ScrapeStatusFilter)}
-                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-base font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto sm:text-xs"
                     aria-label="Filter by outreach status"
                   >
                     <option value="all">All Statuses</option>
@@ -1522,7 +1522,7 @@ export default function ScrapeLeadsClient({
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as ScrapeSortField)}
-                    className="min-h-[36px] w-full rounded-full bg-[#CEDCEB]/65 px-3 py-1.5 text-xs font-bold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    className="min-h-[36px] w-full rounded-full bg-[#CEDCEB]/65 px-3 py-1.5 text-base font-bold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto sm:text-xs"
                     aria-label="Sort leads"
                   >
                     <option value="newest">Sort: Newest</option>

@@ -389,7 +389,7 @@ export default function FocusOutreachCard({
               onChange={(e) =>
                 setEditedPitchById((prev) => ({ ...prev, [lead.id]: e.target.value }))
               }
-              className="w-full rounded-2xl border border-[#1D1E22]/30 bg-white p-3.5 text-xs leading-relaxed text-[#1D1E22] outline-none focus:border-[#1D1E22]"
+              className="w-full rounded-2xl border border-[#1D1E22]/30 bg-white p-3.5 text-base leading-relaxed text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
             />
           ) : (
             <div

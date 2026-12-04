@@ -113,7 +113,7 @@ export function ScrapeModal({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Type any business category and city..."
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-10 pl-11 text-sm font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white"
+                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-10 pl-11 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-sm"
                 required
               />
               {searchQuery && (
@@ -262,7 +262,7 @@ export function ScrapeModal({
                 value={effectiveLocation}
                 onChange={(e) => setLocationOverride(e.target.value)}
                 placeholder="Auto-detected from query"
-                className="w-full rounded-2xl border border-[#BFDBFE] bg-white px-3.5 py-2.5 text-sm font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C]"
+                className="w-full rounded-2xl border border-[#BFDBFE] bg-white px-3.5 py-2.5 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] sm:text-sm"
               />
 
               <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/80 px-3 py-2 text-[11px] text-slate-500">
@@ -300,7 +300,7 @@ export function ScrapeModal({
               value={pitchTemplate}
               onChange={(e) => setPitchTemplate(e.target.value)}
               placeholder="Write your personalized WhatsApp outreach message..."
-              className="w-full resize-none rounded-2xl border border-[#FDE68A]/70 bg-white p-3.5 text-xs leading-relaxed text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C]"
+              className="w-full resize-none rounded-2xl border border-[#FDE68A]/70 bg-white p-3.5 text-base leading-relaxed text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] sm:text-xs"
             />
           </div>
 
@@ -426,7 +426,7 @@ export function KeyPoolModal({
               value={keyInputText}
               onChange={(e) => setKeyInputText(e.target.value)}
               placeholder="apify_api_xxxxxxxxxxxxxxxxxxxxxxxx"
-              className="flex-1 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2 font-mono text-xs text-[#18191C] outline-none focus:border-[#18191C] focus:bg-white"
+              className="flex-1 rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2 font-mono text-base text-[#18191C] outline-none focus:border-[#18191C] focus:bg-white sm:text-xs"
             />
             <button
               type="button"

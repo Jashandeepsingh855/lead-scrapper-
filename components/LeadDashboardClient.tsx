@@ -1351,8 +1351,8 @@ export default function LeadDashboardClient({
   const pendingCount = Math.max(0, leads.length - bentoMetrics.msgSent);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-0 sm:p-4 lg:p-6">
-      <div className="mx-auto flex min-h-screen max-w-[1460px] flex-col overflow-x-clip rounded-none bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:min-h-[calc(100vh-3rem)] sm:rounded-[30px] lg:flex-row">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#B2B5B8] p-0 sm:p-4 lg:p-6">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1460px] flex-col overflow-x-clip rounded-none bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:min-h-[calc(100vh-3rem)] sm:rounded-[30px] lg:flex-row">
         {/* LEFT SOFT STONE NAVIGATION RAIL + STICKY MOBILE TOP BAR + SLIDE-OVER DRAWER */}
         <aside className="sticky top-0 z-30 flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2]/90 bg-white/90 backdrop-blur-md lg:static lg:z-auto lg:w-[224px] lg:border-r lg:border-b-0 lg:bg-[#F7F8F9] lg:backdrop-blur-none">
           {(() => {
@@ -1746,7 +1746,7 @@ export default function LeadDashboardClient({
                       }
                     }}
                     placeholder="Search leads (⌘K)..."
-                    className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none ring-1 ring-[#1D1E22]/15 sm:w-52"
+                    className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none ring-1 ring-[#1D1E22]/15 sm:w-52 sm:text-xs"
                   />
                 </div>
               ) : (
@@ -2045,7 +2045,7 @@ export default function LeadDashboardClient({
                       }}
                       placeholder="Search name or phone..."
                       aria-label="Search leads by business name or phone"
-                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25"
+                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-base font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:text-xs"
                     />
                   </div>
 
@@ -2077,7 +2077,7 @@ export default function LeadDashboardClient({
                         setCurrentPage(1);
                       }}
                       aria-label="Filter outreach queue by city"
-                      className="min-h-[36px] flex-1 cursor-pointer rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB] outline-none sm:flex-none"
+                      className="min-h-[36px] flex-1 cursor-pointer rounded-full bg-white px-3 py-1.5 text-base font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB] outline-none sm:flex-none sm:text-xs"
                     >
                       <option value="all">
                         All Cities{overviewCities.length > 0 ? ` (${overviewCities.length})` : ""}
@@ -2613,11 +2613,11 @@ export default function LeadDashboardClient({
                 ))}
               </div>
 
-              <div className="hidden lg:flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={crmCityFilter}
                   onChange={(e) => setCrmCityFilter(e.target.value)}
-                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  className="rounded-full bg-white px-3.5 py-1.5 text-base font-semibold text-[#1D1E22] outline-none sm:text-xs"
                 >
                   <option value="all">All Cities ({crmLeads.length})</option>
                   {crmCities.map((c) => (
@@ -2630,7 +2630,7 @@ export default function LeadDashboardClient({
                 <select
                   value={crmSortMode}
                   onChange={(e) => setCrmSortMode(e.target.value as "recent" | "progress")}
-                  className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none"
+                  className="rounded-full bg-white px-3.5 py-1.5 text-base font-semibold text-[#1D1E22] outline-none sm:text-xs"
                 >
                   <option value="recent">Sort: Recent</option>
                   <option value="progress">Sort: Progress</option>

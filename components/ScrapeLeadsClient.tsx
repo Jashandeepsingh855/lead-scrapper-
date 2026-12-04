@@ -159,6 +159,7 @@ export default function ScrapeLeadsClient({
   const [openDrawerInOverride, setOpenDrawerInOverride] = useState(false);
   const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [showWorkspaceFilters, setShowWorkspaceFilters] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
@@ -784,13 +785,13 @@ export default function ScrapeLeadsClient({
   return (
     <div
       ref={containerRef}
-      className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-2 sm:p-4 lg:p-6"
+      className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-0 sm:p-4 lg:p-6"
     >
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1460px] flex-col overflow-hidden rounded-[22px] bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:rounded-[30px] lg:flex-row">
-        {/* LEFT SOFT STONE NAVIGATION SIDEBAR + MOBILE DRAWER */}
-        <aside className="flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2] bg-[#F7F8F9] lg:w-[224px] lg:border-r lg:border-b-0">
+      <div className="mx-auto flex min-h-screen max-w-[1460px] flex-col overflow-x-clip rounded-none bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:min-h-[calc(100vh-3rem)] sm:rounded-[30px] lg:flex-row">
+        {/* LEFT SOFT STONE NAVIGATION SIDEBAR + STICKY MOBILE HEADER + SLIDE-OVER DRAWER */}
+        <aside className="sticky top-0 z-30 flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2]/90 bg-white/90 backdrop-blur-md lg:static lg:z-auto lg:w-[224px] lg:border-r lg:border-b-0 lg:bg-[#F7F8F9] lg:backdrop-blur-none">
           <div>
-            <div className="flex items-center justify-between px-4 py-3.5 lg:flex-col lg:items-center lg:px-5 lg:pt-7 lg:pb-6">
+            <div className="flex items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:flex-col lg:items-center lg:px-5 lg:pt-7 lg:pb-6">
               <Link
                 href="/"
                 className="flex items-center gap-2.5 lg:flex-col lg:gap-1.5"
@@ -808,18 +809,18 @@ export default function ScrapeLeadsClient({
               <div className="flex items-center gap-2 lg:hidden">
                 <Link
                   href="/"
-                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB]"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[#F7F8F9] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
                 </Link>
                 <button
                   type="button"
-                  onClick={() => setMobileNavOpen((v) => !v)}
+                  onClick={() => setMobileNavOpen(true)}
                   aria-expanded={mobileNavOpen}
-                  aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
-                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#1D1E22] shadow-2xs"
+                  aria-label="Open navigation menu"
+                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#E5E7EB] bg-[#F7F8F9] text-[#1D1E22]"
                 >
-                  {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                  <Menu className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -868,67 +869,101 @@ export default function ScrapeLeadsClient({
               </button>
             </nav>
 
-            {/* Mobile Collapsible Hamburger Menu */}
+            {/* Mobile Slide-Over Navigation Drawer */}
             {mobileNavOpen && (
-              <div className="space-y-3 border-t border-[#ECEEF2] bg-[#F7F8F9] px-3 py-3 lg:hidden">
-                <nav className="grid grid-cols-2 gap-1.5" aria-label="Mobile scrape navigation">
-                  <Link
-                    href="/"
-                    onClick={() => setMobileNavOpen(false)}
-                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
-                  >
-                    <Home className="h-4 w-4 shrink-0" />
-                    <span>Overview</span>
-                  </Link>
-                  <Link
-                    href="/scrape"
-                    onClick={() => setMobileNavOpen(false)}
-                    className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1D1E22] px-3 py-2 text-xs font-bold text-white"
-                  >
-                    <Compass className="h-4 w-4 shrink-0 text-[#F7D774]" />
-                    <span>Scrape Leads</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsOfferDrawerOpen(true);
-                      setMobileNavOpen(false);
-                    }}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
-                  >
-                    <Layers className="h-4 w-4 shrink-0" />
-                    <span>Templates</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsKeyModalOpen(true);
-                      setMobileNavOpen(false);
-                    }}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
-                  >
-                    <Key className="h-4 w-4 shrink-0" />
-                    <span>API Keys ({totalKeysConfigured + customKeys.length})</span>
-                  </button>
-                </nav>
+              <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+                <div
+                  className="fixed inset-0 bg-[#18191C]/50 backdrop-blur-[2px]"
+                  onClick={() => setMobileNavOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  data-lenis-prevent
+                  className="relative z-10 flex h-[100dvh] w-[86%] max-w-[320px] flex-col justify-between overflow-y-auto bg-[#F7F8F9] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-2">
+                        <span className="flex items-center -space-x-1.5" aria-hidden="true">
+                          <span className="h-4 w-4 rounded-full bg-[#F5C954]" />
+                          <span className="h-4 w-4 rounded-full bg-[#1D1E22]" />
+                        </span>
+                        <span className="text-sm font-extrabold tracking-tight text-[#1D1E22]">
+                          LeadFlow
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMobileNavOpen(false)}
+                        aria-label="Close navigation menu"
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-[#1D1E22] ring-1 ring-[#E5E7EB]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2.5 text-xs ring-1 ring-[#ECEEF2]">
-                  <span className="truncate font-semibold text-[#1D1E22]">
-                    {String(
-                      authUser?.user_metadata?.full_name ||
-                        initialUser.fullName ||
-                        authUser?.email ||
-                        initialUser.email ||
-                        "LeadFlow Workspace"
-                    )}
-                  </span>
+                    <div className="rounded-2xl bg-white p-3.5 text-xs shadow-2xs ring-1 ring-[#ECEEF2]">
+                      <p className="truncate font-bold text-[#1D1E22]">
+                        {String(
+                          authUser?.user_metadata?.full_name ||
+                            initialUser.fullName ||
+                            "LeadFlow Agency"
+                        )}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                        {authUser?.email || initialUser.email || "Supabase Sync Active"}
+                      </p>
+                    </div>
+
+                    <nav className="space-y-1" aria-label="Mobile scrape navigation">
+                      <Link
+                        href="/"
+                        onClick={() => setMobileNavOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                      >
+                        <Home className="h-4 w-4 shrink-0" />
+                        <span>Overview</span>
+                      </Link>
+                      <Link
+                        href="/scrape"
+                        onClick={() => setMobileNavOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-[#1D1E22] px-3.5 py-2.5 text-xs font-bold text-white"
+                      >
+                        <Compass className="h-4 w-4 shrink-0 text-[#F7D774]" />
+                        <span>Scrape Leads</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOfferDrawerOpen(true);
+                          setMobileNavOpen(false);
+                        }}
+                        className="flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-left text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                      >
+                        <Layers className="h-4 w-4 shrink-0" />
+                        <span>Category Templates</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsKeyModalOpen(true);
+                          setMobileNavOpen(false);
+                        }}
+                        className="flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-left text-xs font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                      >
+                        <Key className="h-4 w-4 shrink-0" />
+                        <span>API Keys ({totalKeysConfigured + customKeys.length})</span>
+                      </button>
+                    </nav>
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleSignOut}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#222428] px-3 py-1.5 text-[11px] font-semibold text-white"
+                    className="mt-4 flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1D1E22] py-2.5 text-xs font-bold text-white"
                   >
-                    <LogOut className="h-3 w-3 text-[#F7D774]" />
-                    Sign Out
+                    <LogOut className="h-3.5 w-3.5 text-[#F7D774]" />
+                    <span>Sign Out</span>
                   </button>
                 </div>
               </div>
@@ -998,7 +1033,7 @@ export default function ScrapeLeadsClient({
 
               <Link
                 href="/"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
+                className="hidden lg:inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Dashboard
@@ -1045,11 +1080,11 @@ export default function ScrapeLeadsClient({
                   <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Business Niche / Category
                   </span>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 whitespace-nowrap sm:flex-wrap">
                     <button
                       type="button"
                       onClick={() => setNichePreset("all")}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
                         nichePreset === "all"
                           ? "bg-[#1D1E22] text-white"
                           : "bg-white text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
@@ -1062,13 +1097,13 @@ export default function ScrapeLeadsClient({
                         key={cat.id}
                         type="button"
                         onClick={() => setNichePreset(cat.id)}
-                        className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                        className={`shrink-0 cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                           nichePreset === cat.id
                             ? "border-[#1D1E22] bg-[#1D1E22] text-white"
                             : `${cat.badgeClass} opacity-90 hover:opacity-100`
                         }`}
                       >
-                        {cat.label}
+                        {cat.shortLabel}
                       </button>
                     ))}
                   </div>
@@ -1407,72 +1442,95 @@ export default function ScrapeLeadsClient({
                 )}
               </div>
 
-              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-                <div className="relative col-span-2 sm:w-48">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchFilter}
-                    onChange={(e) => setSearchFilter(e.target.value)}
-                    placeholder="Search leads..."
-                    className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:py-1.5"
-                  />
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+                <div className="flex w-full items-center gap-2 sm:w-auto">
+                  <div className="relative min-w-0 flex-1 sm:w-48 sm:flex-none">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchFilter}
+                      onChange={(e) => setSearchFilter(e.target.value)}
+                      placeholder="Search leads..."
+                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowWorkspaceFilters((v) => !v)}
+                    className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition sm:hidden ${
+                      showWorkspaceFilters ||
+                      cityFilter !== "all" ||
+                      nicheFilter !== "all" ||
+                      statusFilter !== "all"
+                        ? "bg-[#1D1E22] text-white"
+                        : "bg-[#F3F4F6] text-[#1D1E22]"
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Filters
+                  </button>
                 </div>
 
-                <select
-                  value={cityFilter}
-                  onChange={(e) => setCityFilter(e.target.value)}
-                  className="w-full rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
-                  aria-label="Filter by city"
+                <div
+                  className={`${
+                    showWorkspaceFilters ? "grid" : "hidden"
+                  } grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center`}
                 >
-                  <option value="all">All Cities ({uniqueCities.length})</option>
-                  {uniqueCities.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  <select
+                    value={cityFilter}
+                    onChange={(e) => setCityFilter(e.target.value)}
+                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    aria-label="Filter by city"
+                  >
+                    <option value="all">All Cities ({uniqueCities.length})</option>
+                    {uniqueCities.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
 
-                <select
-                  value={nicheFilter}
-                  onChange={(e) => setNicheFilter(e.target.value as NicheFilter)}
-                  className="w-full rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
-                  aria-label="Filter by niche"
-                >
-                  <option value="all">All Niches</option>
-                  {NICHE_CATEGORIES.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.label}
-                    </option>
-                  ))}
-                </select>
+                  <select
+                    value={nicheFilter}
+                    onChange={(e) => setNicheFilter(e.target.value as NicheFilter)}
+                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    aria-label="Filter by niche"
+                  >
+                    <option value="all">All Niches</option>
+                    {NICHE_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
 
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as ScrapeStatusFilter)}
-                  className="w-full rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
-                  aria-label="Filter by outreach status"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="msg_sent">Msg Sent</option>
-                  <option value="followup_due">48h Follow-Up Due</option>
-                  <option value="replied">Replied</option>
-                  <option value="demo_sent">Demo Sent</option>
-                  <option value="delivered">Delivered</option>
-                </select>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as ScrapeStatusFilter)}
+                    className="min-h-[36px] w-full rounded-full bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    aria-label="Filter by outreach status"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="msg_sent">Msg Sent</option>
+                    <option value="followup_due">48h Follow-Up Due</option>
+                    <option value="replied">Replied</option>
+                    <option value="demo_sent">Demo Sent</option>
+                    <option value="delivered">Delivered</option>
+                  </select>
 
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as ScrapeSortField)}
-                  className="w-full rounded-full bg-[#CEDCEB]/65 px-3 py-2 text-xs font-bold text-[#1D1E22] outline-none sm:w-auto sm:py-1.5"
-                  aria-label="Sort leads"
-                >
-                  <option value="newest">Sort: Newest</option>
-                  <option value="business_name">Sort: Business Name</option>
-                  <option value="city">Sort: City</option>
-                  <option value="niche">Sort: Niche</option>
-                </select>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as ScrapeSortField)}
+                    className="min-h-[36px] w-full rounded-full bg-[#CEDCEB]/65 px-3 py-1.5 text-xs font-bold text-[#1D1E22] outline-none sm:min-h-0 sm:w-auto"
+                    aria-label="Sort leads"
+                  >
+                    <option value="newest">Sort: Newest</option>
+                    <option value="business_name">Sort: Business Name</option>
+                    <option value="city">Sort: City</option>
+                    <option value="niche">Sort: Niche</option>
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -1551,96 +1609,96 @@ export default function ScrapeLeadsClient({
                         </div>
                       </div>
 
-                      <div
-                        className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex flex-wrap items-center gap-1">
-                          {ROW_STAGES.map((stage) => {
-                            const active = Boolean(crm[stage.key]);
-                            return (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex flex-col gap-2 pt-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:pt-0"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
+                              <span>{scraped.phone}</span>
                               <button
-                                key={stage.key}
                                 type="button"
-                                onClick={() => handleToggleStage(scraped, stage.key)}
-                                className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
-                                  active
-                                    ? stage.activeCls
-                                    : "bg-[#F3F4F6] text-slate-500 hover:bg-[#E7E9EE]"
-                                }`}
+                                onClick={() => {
+                                  navigator.clipboard.writeText(scraped.phone).catch(() => {});
+                                  setCopiedId(crm.id);
+                                  setTimeout(() => setCopiedId(null), 1200);
+                                }}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
+                                title="Copy phone"
                               >
-                                {stage.label}
+                                {copiedId === crm.id ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
                               </button>
-                            );
-                          })}
-                        </div>
+                            </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 sm:justify-end sm:pt-0">
-                          <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
-                            <span>{scraped.phone}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(scraped.phone).catch(() => {});
-                                setCopiedId(crm.id);
-                                setTimeout(() => setCopiedId(null), 1200);
-                              }}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22] sm:h-auto sm:w-auto sm:p-1"
-                              title="Copy phone"
-                            >
-                              {copiedId === crm.id ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
+                            <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap">
+                              {ROW_STAGES.map((stage) => {
+                                const active = Boolean(crm[stage.key]);
+                                return (
+                                  <button
+                                    key={stage.key}
+                                    type="button"
+                                    onClick={() => handleToggleStage(scraped, stage.key)}
+                                    className={`shrink-0 cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
+                                      active
+                                        ? stage.activeCls
+                                        : "bg-[#F3F4F6] text-slate-500 hover:bg-[#E7E9EE]"
+                                    }`}
+                                  >
+                                    {stage.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenDrawerInOverride(true);
-                                setSelectedCrmLead(crm);
-                              }}
-                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition sm:min-h-0 ${
-                                override
-                                  ? "bg-[#F7D774] text-[#1D1E22]"
-                                  : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                              }`}
-                            >
-                              <SlidersHorizontal className="h-3 w-3" />
-                              {override ? "Overridden" : "Override"}
-                            </button>
-
+                          <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center sm:gap-1.5">
                             <a
                               href={telUrl}
                               onClick={() => handleDirectCall(scraped)}
-                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition sm:min-h-0 ${
+                              className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition sm:min-h-0 sm:text-[11px] ${
                                 isCalled
                                   ? "bg-[#E9F7EF] text-[#14532D]"
                                   : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
                               }`}
                             >
-                              <PhoneCall className="h-3 w-3" />
+                              <PhoneCall className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                               {isCalled ? "Called" : "Call"}
                             </a>
 
                             <button
                               type="button"
                               onClick={() => handleSendWhatsApp(scraped, "desktop")}
-                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition sm:min-h-0 ${
+                              className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition sm:min-h-0 sm:text-[11px] ${
                                 crm.msg_sent
                                   ? "bg-[#E9F7EF] text-[#14532D]"
-                                  : "bg-[#222428] text-white hover:bg-[#141518]"
+                                  : "bg-[#1D1E22] text-white hover:bg-[#141518]"
                               }`}
                             >
-                              <ExternalLink className="h-3 w-3" />
+                              <ExternalLink className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                               {crm.msg_sent ? "Sent" : "WA Cold"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenDrawerInOverride(true);
+                                setSelectedCrmLead(crm);
+                              }}
+                              className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition sm:min-h-0 sm:text-[11px] ${
+                                override
+                                  ? "bg-[#F7D774] text-[#1D1E22]"
+                                  : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                              }`}
+                            >
+                              <SlidersHorizontal className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                              {override ? "Overridden" : "Override"}
                             </button>
                           </div>
                         </div>
-                      </div>
                     </div>
                   );
                 })}

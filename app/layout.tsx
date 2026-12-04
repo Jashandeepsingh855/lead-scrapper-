@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { SmoothScrollProvider } from "@/components/SmoothScroll";
 import "./globals.css";
@@ -18,6 +18,12 @@ export const metadata: Metadata = {
   title: "LeadFlow | Local Lead Generation & Outreach Dashboard",
   description:
     "Local business lead scraper and WhatsApp outreach dashboard with Apify multi-key rotation, dual VCF contact export, and live Supabase sync.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

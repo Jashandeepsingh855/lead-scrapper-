@@ -144,6 +144,7 @@ export default function LeadDashboardClient({
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [showQueueFilters, setShowQueueFilters] = useState(false);
   const [selectedLead, setSelectedLead] = useState<ScrapedLead | null>(null);
   const [showSearchInput, setShowSearchInput] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1176,10 +1177,10 @@ export default function LeadDashboardClient({
   const pendingCount = Math.max(0, leads.length - bentoMetrics.msgSent);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-2 sm:p-4 lg:p-6">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1460px] flex-col overflow-hidden rounded-[22px] bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:rounded-[30px] lg:flex-row">
-        {/* LEFT SOFT STONE NAVIGATION RAIL + MOBILE DRAWER */}
-        <aside className="flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2] bg-[#F7F8F9] lg:w-[224px] lg:border-r lg:border-b-0">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#B2B5B8] p-0 sm:p-4 lg:p-6">
+      <div className="mx-auto flex min-h-screen max-w-[1460px] flex-col overflow-x-clip rounded-none bg-white text-[#1D1E22] shadow-[0_24px_70px_-15px_rgba(18,22,28,0.22)] sm:min-h-[calc(100vh-3rem)] sm:rounded-[30px] lg:flex-row">
+        {/* LEFT SOFT STONE NAVIGATION RAIL + STICKY MOBILE TOP BAR + SLIDE-OVER DRAWER */}
+        <aside className="sticky top-0 z-30 flex w-full shrink-0 flex-col justify-between border-b border-[#ECEEF2]/90 bg-white/90 backdrop-blur-md lg:static lg:z-auto lg:w-[224px] lg:border-r lg:border-b-0 lg:bg-[#F7F8F9] lg:backdrop-blur-none">
           {(() => {
             const navItems = [
               {
@@ -1249,8 +1250,8 @@ export default function LeadDashboardClient({
 
             return (
               <div>
-                {/* Brand Header + Mobile Controls */}
-                <div className="flex items-center justify-between px-4 py-3.5 lg:flex-col lg:items-center lg:px-5 lg:pt-7 lg:pb-6">
+                {/* Sticky Frosted Mobile Header (ONLY Brand + Primary +Scrape + Hamburger) */}
+                <div className="flex items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:flex-col lg:items-center lg:px-5 lg:pt-7 lg:pb-6">
                   <button
                     type="button"
                     onClick={() => {
@@ -1273,19 +1274,19 @@ export default function LeadDashboardClient({
                   <div className="flex items-center gap-2 lg:hidden">
                     <Link
                       href="/scrape"
-                      className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-[#222428] px-3.5 py-2 text-xs font-semibold text-white"
+                      className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-[#1D1E22] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition active:scale-[0.98]"
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5 text-[#F7D774]" />
                       Scrape
                     </Link>
                     <button
                       type="button"
-                      onClick={() => setMobileNavOpen((v) => !v)}
+                      onClick={() => setMobileNavOpen(true)}
                       aria-expanded={mobileNavOpen}
-                      aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
-                      className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#1D1E22] shadow-2xs"
+                      aria-label="Open navigation menu"
+                      className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#E5E7EB] bg-[#F7F8F9] text-[#1D1E22]"
                     >
-                      {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                      <Menu className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -1338,54 +1339,172 @@ export default function LeadDashboardClient({
                   </Link>
                 </nav>
 
-                {/* Mobile Collapsible Hamburger Menu */}
+                {/* Mobile Slide-Over Navigation Drawer (Profile + Nav + Utilities + Single Sign Out) */}
                 {mobileNavOpen && (
-                  <nav
-                    className="border-t border-[#ECEEF2] bg-[#F7F8F9] px-3 py-3 lg:hidden"
-                    aria-label="Mobile workspace navigation"
-                  >
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                      {navItems.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={item.onClick}
-                            className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
-                              item.active
-                                ? "bg-[#1D1E22] font-bold text-white"
-                                : "bg-white font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
-                            }`}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <Icon className="h-4 w-4 shrink-0" />
-                              <span className="truncate">{item.label}</span>
+                  <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+                    <div
+                      className="fixed inset-0 bg-[#18191C]/50 backdrop-blur-[2px]"
+                      onClick={() => setMobileNavOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div
+                      data-lenis-prevent
+                      className="relative z-10 flex h-[100dvh] w-[86%] max-w-[320px] flex-col justify-between overflow-y-auto bg-[#F7F8F9] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl"
+                    >
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-2">
+                            <span className="flex items-center -space-x-1.5" aria-hidden="true">
+                              <span className="h-4 w-4 rounded-full bg-[#F5C954]" />
+                              <span className="h-4 w-4 rounded-full bg-[#1D1E22]" />
                             </span>
-                            {typeof item.badge === "number" && (
-                              <span
-                                className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold tabular-nums ${
+                            <span className="text-sm font-extrabold tracking-tight text-[#1D1E22]">
+                              LeadFlow
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMobileNavOpen(false)}
+                            aria-label="Close navigation menu"
+                            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-[#1D1E22] ring-1 ring-[#E5E7EB]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {/* Agency Workspace Profile Block (Inside Drawer on Mobile) */}
+                        <div className="rounded-2xl bg-white p-3.5 shadow-2xs ring-1 ring-[#ECEEF2]">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] font-mono text-xs font-extrabold text-[#1D1E22]">
+                              {String(
+                                authUser?.user_metadata?.full_name ||
+                                  initialUser.fullName ||
+                                  authUser?.email ||
+                                  initialUser.email ||
+                                  effectiveLocation ||
+                                  "LF"
+                              )
+                                .trim()
+                                .slice(0, 2)
+                                .toUpperCase()}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-bold text-[#1D1E22]">
+                                {String(
+                                  authUser?.user_metadata?.full_name ||
+                                    initialUser.fullName ||
+                                    effectiveLocation ||
+                                    "LeadFlow Agency"
+                                )}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-400">
+                                {authUser?.email || initialUser.email || "Local Outreach Workspace"}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleManualSync}
+                            disabled={isSyncingDb}
+                            className="mt-2.5 flex w-full cursor-pointer items-center justify-between rounded-xl bg-[#F7F8F9] px-3 py-2 text-[11px] font-semibold text-[#1D1E22]"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <CheckCircle2
+                                className={`h-3.5 w-3.5 ${
+                                  authUser ? "text-emerald-500" : "text-amber-500"
+                                }`}
+                              />
+                              <span>
+                                {syncStatus ||
+                                  (isSyncingDb
+                                    ? "Syncing..."
+                                    : authUser
+                                    ? "Cloud Synced"
+                                    : "Local Mode")}
+                              </span>
+                            </span>
+                            <RefreshCw className={`h-3 w-3 text-slate-400 ${isSyncingDb ? "animate-spin" : ""}`} />
+                          </button>
+                        </div>
+
+                        <nav className="space-y-1" aria-label="Mobile workspace navigation">
+                          {navItems.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={item.onClick}
+                                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs transition ${
                                   item.active
-                                    ? "bg-[#F7D774] text-[#1D1E22]"
-                                    : "bg-[#1D1E22] text-white"
+                                    ? "bg-[#1D1E22] font-bold text-white"
+                                    : "bg-white font-medium text-[#1D1E22] ring-1 ring-[#ECEEF2]"
                                 }`}
                               >
-                                {item.badge}
-                              </span>
-                            )}
+                                <span className="flex items-center gap-2.5">
+                                  <Icon className="h-4 w-4 shrink-0" />
+                                  <span>{item.label}</span>
+                                </span>
+                                {typeof item.badge === "number" && (
+                                  <span
+                                    className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold tabular-nums ${
+                                      item.active
+                                        ? "bg-[#F7D774] text-[#1D1E22]"
+                                        : "bg-[#1D1E22] text-white"
+                                    }`}
+                                  >
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                          <Link
+                            href="/scrape"
+                            onClick={() => setMobileNavOpen(false)}
+                            className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-[#FAF4E6] px-3.5 py-2.5 text-xs font-bold text-[#1D1E22] ring-1 ring-[#F2E6CA]"
+                          >
+                            <Compass className="h-4 w-4 shrink-0" />
+                            <span>Scrape New Leads</span>
+                          </Link>
+                        </nav>
+
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsKeyModalOpen(true);
+                              setMobileNavOpen(false);
+                            }}
+                            className="flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white px-3 text-[11px] font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB]"
+                          >
+                            <Key className="h-3.5 w-3.5" />
+                            <span>Keys ({activeKeyInfo?.total ?? 1})</span>
                           </button>
-                        );
-                      })}
-                      <Link
-                        href="/scrape"
-                        onClick={() => setMobileNavOpen(false)}
-                        className="flex min-h-[44px] items-center gap-2 rounded-xl bg-[#FAF4E6] px-3 py-2 text-xs font-bold text-[#1D1E22] ring-1 ring-[#F2E6CA]"
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAndroidGuide(true);
+                              setMobileNavOpen(false);
+                            }}
+                            className="flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white px-3 text-[11px] font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB]"
+                          >
+                            <HelpCircle className="h-3.5 w-3.5" />
+                            <span>.vcf Guide</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="mt-4 flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1D1E22] py-2.5 text-xs font-bold text-white"
                       >
-                        <Compass className="h-4 w-4 shrink-0" />
-                        <span>Scrape Leads</span>
-                      </Link>
+                        <LogOut className="h-3.5 w-3.5 text-[#F7D774]" />
+                        <span>Sign Out</span>
+                      </button>
                     </div>
-                  </nav>
+                  </div>
                 )}
               </div>
             );
@@ -1430,7 +1549,7 @@ export default function LeadDashboardClient({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden lg:flex flex-wrap items-center gap-2">
               {/* Expandable Search (⌘K) */}
               {showSearchInput ? (
                 <div className="relative flex w-full items-center sm:w-auto">
@@ -1562,11 +1681,11 @@ export default function LeadDashboardClient({
             </div>
           )}
 
-          {/* VIEW 1: OVERVIEW (KPI ROW + FILTERS + PAGINATED ACTION LIST) */}
+          {/* VIEW 1: OVERVIEW (COMPACT KPI STRIP + COLLAPSIBLE FILTERS + PAGINATED ACTION LIST) */}
           {navView === "overview" && (
-            <div ref={bentoGridRef} className="space-y-5">
-              {/* TOP 3 EQUAL PASTEL STAT CARDS */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div ref={bentoGridRef} className="space-y-4 sm:space-y-5">
+              {/* TOP 3 EQUAL PASTEL STAT CARDS (Compact 3-col strip on mobile!) */}
+              <div className="grid grid-cols-3 gap-2 sm:gap-4">
                 {/* Butter Amber Card */}
                 <button
                   type="button"
@@ -1574,16 +1693,18 @@ export default function LeadDashboardClient({
                     setOverviewFilter(overviewFilter === "pending" ? "all" : "pending");
                     setCurrentPage(1);
                   }}
-                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#F7D774] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#F7D774] p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[20px] sm:p-5 ${
                     overviewFilter === "pending" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
-                  <span className="text-xs font-medium text-[#3B3010]">Unsent queue</span>
-                  <div className="mt-4 flex items-end justify-between">
-                    <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                  <span className="truncate text-[11px] font-semibold text-[#3B3010] sm:text-xs sm:font-medium">
+                    Unsent
+                  </span>
+                  <div className="mt-2 flex items-end justify-between sm:mt-4">
+                    <span className="font-mono text-2xl leading-none font-bold tracking-tight tabular-nums text-[#1D1E22] sm:text-[28px]">
                       {pendingCount}
                     </span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105">
+                    <span className="hidden h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105 sm:flex">
                       <Wallet className="h-4 w-4" />
                     </span>
                   </div>
@@ -1604,16 +1725,29 @@ export default function LeadDashboardClient({
                       setCurrentPage(1);
                     }
                   }}
-                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#CEDCEB] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#CEDCEB] p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[20px] sm:p-5 ${
                     overviewFilter === "msg_sent" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#2A3746]">
-                      Sent ({timeframe.toLowerCase()})
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-[11px] font-semibold text-[#2A3746] sm:text-xs sm:font-medium">
+                      Sent
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTimeframe(
+                          timeframe === "TODAY" ? "7D" : timeframe === "7D" ? "ALL" : "TODAY"
+                        );
+                      }}
+                      className="cursor-pointer rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-bold text-[#1D1E22] sm:hidden"
+                      title="Switch timeframe"
+                    >
+                      {timeframe}
+                    </button>
                     <div
-                      className="flex items-center gap-0.5 rounded-full bg-white/70 p-0.5"
+                      className="hidden items-center gap-0.5 rounded-full bg-white/70 p-0.5 sm:flex"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {(["TODAY", "7D", "ALL"] as const).map((tf) => (
@@ -1632,11 +1766,11 @@ export default function LeadDashboardClient({
                       ))}
                     </div>
                   </div>
-                  <div className="mt-4 flex items-end justify-between">
-                    <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                  <div className="mt-2 flex items-end justify-between sm:mt-4">
+                    <span className="font-mono text-2xl leading-none font-bold tracking-tight tabular-nums text-[#1D1E22] sm:text-[28px]">
                       {bentoMetrics.timeframeSent}
                     </span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105">
+                    <span className="hidden h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105 sm:flex">
                       <Send className="h-4 w-4" />
                     </span>
                   </div>
@@ -1649,16 +1783,18 @@ export default function LeadDashboardClient({
                     setOverviewFilter(overviewFilter === "replied" ? "all" : "replied");
                     setCurrentPage(1);
                   }}
-                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-[20px] bg-[#E2D8EB] p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                  className={`bento-card group flex cursor-pointer flex-col justify-between rounded-2xl bg-[#E2D8EB] p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md sm:rounded-[20px] sm:p-5 ${
                     overviewFilter === "replied" ? "ring-2 ring-[#1D1E22]" : ""
                   }`}
                 >
-                  <span className="text-xs font-medium text-[#392D47]">Replied &amp; active</span>
-                  <div className="mt-4 flex items-end justify-between">
-                    <span className="font-mono text-[28px] leading-none font-bold tracking-tight tabular-nums text-[#1D1E22]">
+                  <span className="truncate text-[11px] font-semibold text-[#392D47] sm:text-xs sm:font-medium">
+                    Replied
+                  </span>
+                  <div className="mt-2 flex items-end justify-between sm:mt-4">
+                    <span className="font-mono text-2xl leading-none font-bold tracking-tight tabular-nums text-[#1D1E22] sm:text-[28px]">
                       {bentoMetrics.replied}
                     </span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105">
+                    <span className="hidden h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D1E22] shadow-xs transition-transform group-hover:scale-105 sm:flex">
                       <MessageSquare className="h-4 w-4" />
                     </span>
                   </div>
@@ -1666,33 +1802,64 @@ export default function LeadDashboardClient({
               </div>
 
               {/* MAIN PAGINATED OUTREACH ACTION LIST */}
-              <section className="space-y-3 pt-1">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-baseline gap-2.5">
+              <section className="space-y-2.5 pt-0.5 sm:space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-baseline gap-2">
                     <h2 className="text-base font-bold tracking-tight text-[#1D1E22]">
                       Outreach Queue
                     </h2>
                     <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
-                      {filteredLeads.length} total
+                      {filteredLeads.length}
                     </span>
                   </div>
 
-                  <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-                    <div className="relative w-full sm:w-48">
-                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        value={tableFilter}
-                        onChange={(e) => {
-                          setTableFilter(e.target.value);
-                          setCurrentPage(1);
-                        }}
-                        placeholder="Search business or phone..."
-                        aria-label="Search leads by business name or phone"
-                        className="w-full rounded-full bg-[#F3F4F6] py-2 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25 sm:py-1.5"
-                      />
-                    </div>
+                  <button
+                    type="button"
+                    onClick={() => setNavView("pipeline")}
+                    className="cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6] sm:text-xs"
+                  >
+                    Full Pipeline →
+                  </button>
+                </div>
 
+                {/* Compact Search + Single Collapsible Filters Trigger */}
+                <div className="flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1 sm:max-w-xs">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={tableFilter}
+                      onChange={(e) => {
+                        setTableFilter(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      placeholder="Search name or phone..."
+                      aria-label="Search leads by business name or phone"
+                      className="min-h-[38px] w-full rounded-full bg-[#F3F4F6] py-1.5 pr-3 pl-8 text-xs font-medium text-[#1D1E22] placeholder-slate-400 outline-none focus:ring-1 focus:ring-[#1D1E22]/25"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowQueueFilters((v) => !v)}
+                    aria-expanded={showQueueFilters}
+                    className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                      showQueueFilters || overviewCityFilter !== "all" || sortByOpportunity
+                        ? "bg-[#1D1E22] text-white"
+                        : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Filters</span>
+                    {(overviewCityFilter !== "all" || sortByOpportunity) && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#F7D774]" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Collapsible Filter Controls Sheet (City + Opportunity Sort) */}
+                {showQueueFilters && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-2.5 sm:p-3">
                     <select
                       value={overviewCityFilter}
                       onChange={(e) => {
@@ -1700,7 +1867,7 @@ export default function LeadDashboardClient({
                         setCurrentPage(1);
                       }}
                       aria-label="Filter outreach queue by city"
-                      className="w-full cursor-pointer rounded-full bg-[#F3F4F6] px-3 py-2 text-xs font-semibold text-[#1D1E22] outline-none hover:bg-[#E7E9EE] sm:w-auto sm:py-1.5"
+                      className="min-h-[36px] flex-1 cursor-pointer rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1D1E22] ring-1 ring-[#E5E7EB] outline-none sm:flex-none"
                     >
                       <option value="all">
                         All Cities{overviewCities.length > 0 ? ` (${overviewCities.length})` : ""}
@@ -1712,43 +1879,54 @@ export default function LeadDashboardClient({
                       ))}
                     </select>
 
-                    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortByOpportunity((v) => !v);
+                        setCurrentPage(1);
+                      }}
+                      className={`min-h-[36px] cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                        sortByOpportunity
+                          ? "bg-[#CEDCEB] text-[#1D1E22]"
+                          : "bg-white text-slate-600 ring-1 ring-[#E5E7EB] hover:text-[#1D1E22]"
+                      }`}
+                    >
+                      Sort by Opportunity
+                    </button>
+
+                    {(overviewCityFilter !== "all" ||
+                      sortByOpportunity ||
+                      nicheFilter !== "all" ||
+                      overviewFilter !== "all" ||
+                      tableFilter) && (
                       <button
                         type="button"
                         onClick={() => {
-                          setSortByOpportunity((v) => !v);
+                          setTableFilter("");
+                          setOverviewCityFilter("all");
+                          setOverviewFilter("all");
+                          setNicheFilter("all");
+                          setSortByOpportunity(false);
                           setCurrentPage(1);
                         }}
-                        className={`min-h-[36px] cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition sm:min-h-0 sm:py-1 ${
-                          sortByOpportunity
-                            ? "bg-[#CEDCEB] text-[#1D1E22]"
-                            : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                        }`}
-                        title="Prioritize businesses needing Review QR or Digital Hub"
+                        className="min-h-[36px] cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
                       >
-                        Sort by Opportunity
+                        Reset
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setNavView("pipeline")}
-                        className="min-h-[36px] cursor-pointer rounded-full border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6] sm:min-h-0 sm:py-1"
-                      >
-                        Full Pipeline List →
-                      </button>
-                    </div>
+                    )}
                   </div>
-                </div>
+                )}
 
-                {/* Business Niche + Pipeline Filters */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                {/* Single-Line Horizontal Scroll Pill Strips on Mobile (no multi-row wall!) */}
+                <div className="space-y-1.5">
+                  <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 whitespace-nowrap sm:flex-wrap">
                     <button
                       type="button"
                       onClick={() => {
                         setNicheFilter("all");
                         setCurrentPage(1);
                       }}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
                         nicheFilter === "all"
                           ? "bg-[#1D1E22] text-white"
                           : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE]"
@@ -1764,20 +1942,20 @@ export default function LeadDashboardClient({
                           setNicheFilter(nicheFilter === cat.id ? "all" : cat.id);
                           setCurrentPage(1);
                         }}
-                        className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                        className={`shrink-0 cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                           nicheFilter === cat.id
                             ? "border-[#1D1E22] bg-[#1D1E22] text-white"
                             : `${cat.badgeClass} opacity-90 hover:opacity-100`
                         }`}
                       >
-                        {cat.label} ({nicheCounts[cat.id]})
+                        {cat.shortLabel} ({nicheCounts[cat.id]})
                       </button>
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 whitespace-nowrap sm:flex-wrap">
                     {[
-                      { id: "all" as const, label: "All" },
+                      { id: "all" as const, label: "All Status" },
                       { id: "pending" as const, label: "Pending" },
                       { id: "msg_sent" as const, label: "Msg Sent" },
                       { id: "followup_due" as const, label: `48h Due (${followUpDueCount})` },
@@ -1791,7 +1969,7 @@ export default function LeadDashboardClient({
                           setOverviewFilter(tab.id);
                           setCurrentPage(1);
                         }}
-                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                           overviewFilter === tab.id
                             ? "bg-[#1D1E22] text-white"
                             : tab.id === "followup_due" && followUpDueCount > 0
@@ -1825,18 +2003,11 @@ export default function LeadDashboardClient({
                     ))}
                   </div>
                 ) : leads.length === 0 ? (
-                  <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-8 text-center">
+                  <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-6 text-center sm:p-8">
                     <p className="text-sm font-semibold text-[#1D1E22]">No leads in your workspace yet</p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Open the Scrape page to pull local business contacts into your outreach queue.
+                      Tap <span className="font-semibold text-[#1D1E22]">+ Scrape</span> in the top bar to pull local business contacts into your outreach queue.
                     </p>
-                    <Link
-                      href="/scrape"
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#1D1E22] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#2F3137]"
-                    >
-                      <Compass className="h-3.5 w-3.5 text-[#F7D774]" />
-                      Scrape New Leads
-                    </Link>
                   </div>
                 ) : filteredLeads.length === 0 ? (
                   <div className="rounded-2xl bg-[#F7F8F9] p-8 text-center">
@@ -1898,94 +2069,85 @@ export default function LeadDashboardClient({
                             }}
                             className="lead-row group flex cursor-pointer flex-col gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-[#FAFBFB] sm:flex-row sm:items-center sm:justify-between"
                           >
-                            {/* Left: Avatar + Business + Badges */}
-                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                            {/* Line 1: Avatar + Business Name + Category / QR Badge + Star */}
+                            <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#CEDCEB] font-mono text-xs font-bold text-[#1D1E22]">
                                 {monogram}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="truncate text-sm font-semibold text-[#1D1E22]">
-                                    {lead.title}
-                                  </p>
-                                  <span
-                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
-                                  >
-                                    {nicheMeta.shortLabel}
-                                  </span>
-                                  <span
-                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                      outreachSignal === "Menu & Review QR"
-                                        ? "border-[#F2E6CA] bg-[#FFFBEB] text-[#92400E]"
-                                        : "border-[#E0E7FF] bg-[#EEF2FF] text-[#3730A3]"
-                                    }`}
-                                    title={`Auto outreach mode: ${outreachSignal}`}
-                                  >
-                                    {outreachSignal}
-                                  </span>
-                                  {hasOverride && (
-                                    <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
-                                      Overridden
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                    <p className="truncate text-sm font-semibold text-[#1D1E22]">
+                                      {lead.title}
+                                    </p>
+                                    <span
+                                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${nicheMeta.badgeClass}`}
+                                    >
+                                      {nicheMeta.shortLabel}
                                     </span>
-                                  )}
-                                  {isFollowDue && (
-                                    <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
-                                      48h Due
+                                    <span
+                                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                        outreachSignal === "Menu & Review QR"
+                                          ? "border-[#F2E6CA] bg-[#FFFBEB] text-[#92400E]"
+                                          : "border-[#E0E7FF] bg-[#EEF2FF] text-[#3730A3]"
+                                      }`}
+                                      title={`Auto outreach mode: ${outreachSignal}`}
+                                    >
+                                      {outreachSignal}
                                     </span>
-                                  )}
+                                    {hasOverride && (
+                                      <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                        Overridden
+                                      </span>
+                                    )}
+                                    {isFollowDue && (
+                                      <span className="shrink-0 rounded-full bg-[#F7D774] px-2 py-0.5 text-[10px] font-bold text-[#1D1E22]">
+                                        48h Due
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleStar(lead.id);
+                                    }}
+                                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-300 transition hover:bg-[#F3F4F6] hover:text-amber-400 sm:hidden"
+                                    title={isStarred ? "Unstar lead" : "Star lead"}
+                                  >
+                                    <Star
+                                      className={`h-4 w-4 ${
+                                        isStarred ? "fill-amber-400 text-amber-400" : ""
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
+
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+                                  <span className="truncate">{serialName}</span>
                                   {typeof lead.rating === "number" && (
-                                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-600">
+                                    <span className="inline-flex shrink-0 items-center gap-0.5 font-mono font-semibold tabular-nums text-amber-600">
                                       <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                                       {lead.rating.toFixed(1)}
                                     </span>
                                   )}
                                 </div>
-                                <p className="truncate text-[11px] text-slate-400">
-                                  {serialName}
-                                  {lead.category ? ` · ${lead.category}` : ""}
-                                </p>
                               </div>
                             </div>
 
-                            {/* Right: Stage Pills + Phone + Direct Call + WhatsApp + Star */}
+                            {/* Line 2 & 3: Phone + Stage Pills + Full-Tap Actions */}
                             <div
                               className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="flex flex-wrap items-center gap-1">
-                                {!isSent && (
-                                  <span className="rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                                    Pending
-                                  </span>
-                                )}
-                                {ROW_STAGE_PILLS.map((pill) => {
-                                  const active =
-                                    pill.key === "msg_sent" ? isSent : Boolean(crm?.[pill.key]);
-                                  return (
-                                    <button
-                                      key={pill.key}
-                                      type="button"
-                                      onClick={() => handleToggleStage(lead, pill.key)}
-                                      className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-all active:scale-95 ${
-                                        active
-                                          ? pill.activeCls
-                                          : "bg-[#F3F4F6] text-slate-500 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                                      }`}
-                                      title={`Toggle ${pill.label}`}
-                                    >
-                                      {pill.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 sm:justify-end sm:pt-0">
+                              <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
                                 <div className="flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#1D1E22]">
                                   <span>{lead.phone}</span>
                                   <button
                                     type="button"
                                     onClick={() => handleCopyPhone(lead)}
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22] sm:h-auto sm:w-auto sm:p-1"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
                                     title="Copy phone"
                                   >
                                     {copiedId === lead.id ? (
@@ -1996,69 +2158,96 @@ export default function LeadDashboardClient({
                                   </button>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenDrawerInOverride(true);
-                                      setSelectedLead(lead);
-                                    }}
-                                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 sm:min-h-0 ${
-                                      hasOverride
-                                        ? "bg-[#F7D774] text-[#1D1E22]"
-                                        : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
-                                    }`}
-                                    title={
-                                      hasOverride
-                                        ? "Custom template override active — click to edit or reset to Auto"
-                                        : "Override Category Template for this lead"
-                                    }
-                                  >
-                                    <SlidersHorizontal className="h-3 w-3" />
-                                    {hasOverride ? "Overridden" : "Override"}
-                                  </button>
-
-                                  <a
-                                    href={telUrl}
-                                    onClick={() => handleDirectCall(lead)}
-                                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition active:scale-95 sm:min-h-0 ${
-                                      isCalled
-                                        ? "bg-[#E9F7EF] text-[#14532D] ring-1 ring-[#14532D]/20"
-                                        : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
-                                    }`}
-                                    title={`Call ${lead.phone}`}
-                                  >
-                                    <PhoneCall className="h-3 w-3" />
-                                    {isCalled ? "Called" : "Call"}
-                                  </a>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSendWhatsApp(lead, "desktop")}
-                                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold transition active:scale-95 sm:min-h-0 ${
-                                      isSent
-                                        ? "bg-[#E9F7EF] text-[#14532D]"
-                                        : "bg-[#222428] text-white hover:bg-[#141518]"
-                                    }`}
-                                    title="Open WhatsApp & sync"
-                                  >
-                                    <ExternalLink className="h-3 w-3" />
-                                    {isSent ? "Sent" : "WA"}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleStar(lead.id)}
-                                    className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-slate-300 transition hover:bg-[#F3F4F6] hover:text-amber-400 sm:h-auto sm:w-auto sm:p-1"
-                                    title={isStarred ? "Unstar lead" : "Star lead"}
-                                  >
-                                    <Star
-                                      className={`h-4 w-4 ${
-                                        isStarred ? "fill-amber-400 text-amber-400" : ""
-                                      }`}
-                                    />
-                                  </button>
+                                <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap">
+                                  {!isSent && (
+                                    <span className="shrink-0 rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                      Pending
+                                    </span>
+                                  )}
+                                  {ROW_STAGE_PILLS.map((pill) => {
+                                    const active =
+                                      pill.key === "msg_sent" ? isSent : Boolean(crm?.[pill.key]);
+                                    return (
+                                      <button
+                                        key={pill.key}
+                                        type="button"
+                                        onClick={() => handleToggleStage(lead, pill.key)}
+                                        className={`shrink-0 cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-all active:scale-95 ${
+                                          active
+                                            ? pill.activeCls
+                                            : "bg-[#F3F4F6] text-slate-500 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                                        }`}
+                                        title={`Toggle ${pill.label}`}
+                                      >
+                                        {pill.label}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center sm:gap-1.5">
+                                <a
+                                  href={telUrl}
+                                  onClick={() => handleDirectCall(lead)}
+                                  className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition active:scale-95 sm:min-h-0 sm:text-[11px] ${
+                                    isCalled
+                                      ? "bg-[#E9F7EF] text-[#14532D] ring-1 ring-[#14532D]/20"
+                                      : "bg-[#F3F4F6] text-[#1D1E22] hover:bg-[#E7E9EE]"
+                                  }`}
+                                  title={`Call ${lead.phone}`}
+                                >
+                                  <PhoneCall className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                                  {isCalled ? "Called" : "Call"}
+                                </a>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendWhatsApp(lead, "desktop")}
+                                  className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition active:scale-95 sm:min-h-0 sm:text-[11px] ${
+                                    isSent
+                                      ? "bg-[#E9F7EF] text-[#14532D]"
+                                      : "bg-[#1D1E22] text-white hover:bg-[#141518]"
+                                  }`}
+                                  title="Open WhatsApp & sync"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                                  {isSent ? "Sent" : "WA"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenDrawerInOverride(true);
+                                    setSelectedLead(lead);
+                                  }}
+                                  className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition active:scale-95 sm:min-h-0 sm:text-[11px] ${
+                                    hasOverride
+                                      ? "bg-[#F7D774] text-[#1D1E22]"
+                                      : "bg-[#F3F4F6] text-slate-600 hover:bg-[#E7E9EE] hover:text-[#1D1E22]"
+                                  }`}
+                                  title={
+                                    hasOverride
+                                      ? "Custom template override active — click to edit or reset to Auto"
+                                      : "Override Category Template for this lead"
+                                  }
+                                >
+                                  <SlidersHorizontal className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                                  {hasOverride ? "Overridden" : "Override"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => toggleStar(lead.id)}
+                                  className="hidden cursor-pointer rounded-full p-1 text-slate-300 transition hover:bg-[#F3F4F6] hover:text-amber-400 sm:inline-flex"
+                                  title={isStarred ? "Unstar lead" : "Star lead"}
+                                >
+                                  <Star
+                                    className={`h-4 w-4 ${
+                                      isStarred ? "fill-amber-400 text-amber-400" : ""
+                                    }`}
+                                  />
+                                </button>
                               </div>
                             </div>
                           </div>
@@ -2169,7 +2358,7 @@ export default function LeadDashboardClient({
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="hidden lg:flex flex-wrap items-center gap-2">
                 <select
                   value={crmCityFilter}
                   onChange={(e) => setCrmCityFilter(e.target.value)}
@@ -2516,11 +2705,11 @@ export default function LeadDashboardClient({
         )}
       </main>
 
-      {/* RIGHT STUDIO PANEL (PROFILE / SYNC STATUS + BATCH AGENDA + VCF EXPORTS) */}
-      <aside className="flex w-full shrink-0 flex-col justify-between gap-6 border-t border-[#ECEEF2] bg-[#F2F3F5] p-5 sm:p-6 lg:w-[296px] lg:border-t-0 lg:border-l">
-        <div className="space-y-6">
-          {/* Top Agency Workspace Block (Inspired by Mindease Profile Card) */}
-          <div className="relative flex flex-col items-center text-center">
+      {/* RIGHT STUDIO PANEL (Desktop Profile + Concise Daily Batch + Batch .vcf) */}
+      <aside className="flex w-full shrink-0 flex-col justify-between gap-4 border-t border-[#ECEEF2] bg-[#F2F3F5] p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 lg:w-[296px] lg:border-t-0 lg:border-l">
+        <div className="space-y-5">
+          {/* Desktop Agency Workspace Block (Lives inside Slide-Over Drawer on mobile) */}
+          <div className="relative hidden flex-col items-center text-center lg:flex">
             <button
               type="button"
               onClick={() => setIsOfferDrawerOpen(true)}
@@ -2664,64 +2853,49 @@ export default function LeadDashboardClient({
             </div>
           </div>
 
-          {/* Current Batch Actions Card */}
-          <div className="space-y-2.5 rounded-2xl border border-[#E5E7EB]/80 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#1D1E22]">
-                Current Batch Actions
-              </h3>
-              <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#1D1E22]">
-                {filteredLeads.length || leads.length}
-              </span>
+          {/* Batch Export Strip (Only shown when leads exist — zero duplicate Scrape CTA) */}
+          {(nextBatchLeads.length > 0 || leads.length > 0) && (
+            <div className="space-y-2">
+              {nextBatchLeads.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedLead(nextBatchLeads[0])}
+                  className="hidden w-full cursor-pointer rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98] lg:block"
+                >
+                  Send Next Pitch
+                </button>
+              )}
+
+              {leads.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleExportActiveBatchVcf("apple")}
+                    className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-white py-1.5 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
+                    title="Export active/filtered batch as Apple .vcf"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>Apple .vcf ({filteredLeads.length || leads.length})</span>
+                    {downloadSuccessPlatform === "apple" && (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportActiveBatchVcf("android")}
+                    className="flex min-h-[38px] cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-white py-1.5 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#FAFBFB]"
+                    title="Export active/filtered batch as Android .vcf"
+                  >
+                    <Smartphone className="h-3 w-3" />
+                    <span>Android .vcf</span>
+                    {downloadSuccessPlatform === "android" && (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
-
-            {nextBatchLeads.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedLead(nextBatchLeads[0])}
-                className="w-full cursor-pointer rounded-full bg-[#222428] py-2 text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
-              >
-                Send Next Pitch
-              </button>
-            )}
-
-            {leads.length > 0 && (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleExportActiveBatchVcf("apple")}
-                  className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-[#FAFBFB] py-1.5 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
-                  title="Export active/filtered batch as Apple .vcf"
-                >
-                  <Download className="h-3 w-3" />
-                  <span>Apple .vcf</span>
-                  {downloadSuccessPlatform === "apple" && (
-                    <Check className="h-3 w-3 text-emerald-600" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleExportActiveBatchVcf("android")}
-                  className="flex cursor-pointer items-center justify-center gap-1 rounded-full border border-[#D8DBE0] bg-[#FAFBFB] py-1.5 text-[11px] font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
-                  title="Export active/filtered batch as Android .vcf"
-                >
-                  <Smartphone className="h-3 w-3" />
-                  <span>Android .vcf</span>
-                  {downloadSuccessPlatform === "android" && (
-                    <Check className="h-3 w-3 text-emerald-600" />
-                  )}
-                </button>
-              </div>
-            )}
-
-            <Link
-              href="/scrape"
-              className="flex w-full items-center justify-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white py-2 text-xs font-semibold text-[#1D1E22] transition hover:bg-[#F3F4F6]"
-            >
-              <Compass className="h-3.5 w-3.5 text-[#3B5B7E]" />
-              <span>Scrape New Leads</span>
-            </Link>
-          </div>
+          )}
         </div>
       </aside>
       </div>

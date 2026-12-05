@@ -27,14 +27,12 @@ import { formatReviewCount } from "@/lib/crm";
 import {
   buildTelUrl,
   buildWhatsAppWebUrl,
-  renderPitchMessage,
 } from "@/lib/whatsapp";
 import {
-  buildLeadDemoLink,
+  buildLeadOutreachMessage,
   buildQuoteMessage,
   computeOpportunity,
   getNicheMeta,
-  resolveDemoUrlForNiche,
   resolveLeadOutreach,
   SERVICE_PRESET_LABELS,
   type LeadTemplateOverride,
@@ -102,7 +100,7 @@ export default function LeadDrawer({
   offerConfig,
   templateOverride,
   initialOverrideOpen = false,
-  defaultScriptStage = "initial",
+  defaultScriptStage,
   isStarred,
   isCalled,
   isFollowUpDueLead,
@@ -115,7 +113,12 @@ export default function LeadDrawer({
   onSendWhatsApp,
   onSendQuote,
 }: LeadDrawerProps) {
-  const initialStage: ScriptStageId = isFollowUpDueLead ? "followup_48h" : defaultScriptStage;
+  const resolvedDefaultStage: ScriptStageId =
+    defaultScriptStage ??
+    (offerConfig.activeCategoryMessageMode === "cold" ? "cold" : "initial");
+  const initialStage: ScriptStageId = isFollowUpDueLead
+    ? "followup_48h"
+    : resolvedDefaultStage;
   const initialResolved = resolveLeadOutreach(
     nicheCategory,
     offerConfig,
@@ -126,13 +129,12 @@ export default function LeadDrawer({
 
   const getDemoUrl = (override?: LeadTemplateOverride) =>
     lead
-      ? buildLeadDemoLink(
-          resolveDemoUrlForNiche(nicheCategory, offerConfig, override),
-          nicheCategory,
-          lead.title,
-          location,
-          nicheMeta.label
-        )
+      ? buildLeadOutreachMessage(lead, offerConfig, {
+          nicheOverride: nicheCategory,
+          city: location,
+          stageOverride: initialStage,
+          templateOverride: override,
+        }).demoUrl
       : "";
 
   const [scriptStage, setScriptStage] = useState<ScriptStageId>(initialStage);
@@ -164,12 +166,13 @@ export default function LeadDrawer({
     const effectiveOverride: LeadTemplateOverride | undefined = explicitOffer
       ? { mode: "preset", presetId: explicitOffer, customDemoUrl: override?.customDemoUrl }
       : override;
-    const resolved = resolveLeadOutreach(nicheCategory, offerConfig, stage, effectiveOverride);
-    const demoUrl = getDemoUrl(effectiveOverride);
-    return renderPitchMessage(resolved.template, lead.title, location, lead, demoUrl, {
-      upiId: offerConfig.upiId,
+    return buildLeadOutreachMessage(lead, offerConfig, {
+      nicheOverride: nicheCategory,
+      city: location,
+      stageOverride: stage,
+      templateOverride: effectiveOverride,
       quoteTotal: quoteTotalForMsg,
-    });
+    }).message;
   };
 
   const [message, setMessage] = useState(() => buildDraft(initialStage, templateOverride));
@@ -534,9 +537,14 @@ export default function LeadDrawer({
                     : "bg-[#E9F7EF] text-[#14532D]"
                 }`}
               >
-                {isOverridden
-                  ? "Manual Override"
-                  : `Auto · ${nicheMeta.shortLabel}`}
+                {
+                  buildLeadOutreachMessage(lead, offerConfig, {
+                    nicheOverride: nicheCategory,
+                    city: location,
+                    stageOverride: scriptStage,
+                    templateOverride,
+                  }).indicatorLabel
+                }
               </span>
             </div>
 

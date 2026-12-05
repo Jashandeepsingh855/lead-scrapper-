@@ -43,7 +43,7 @@ import {
   type ScrapeBatchSummary,
 } from "@/lib/crm";
 import {
-  buildLeadDemoLink,
+  buildLeadOutreachMessage,
   classifyNiche,
   computeOpportunity,
   deduplicateScrapedLeads,
@@ -52,7 +52,6 @@ import {
   isFollowUpDue,
   loadOfferSettings,
   NICHE_CATEGORIES,
-  resolveLeadOutreach,
   saveOfferSettings,
   upsertNoteTag,
   type LeadTemplateOverride,
@@ -79,7 +78,6 @@ import {
   buildTelUrl,
   buildWhatsAppDesktopUrl,
   buildWhatsAppWebUrl,
-  renderPitchMessage,
 } from "@/lib/whatsapp";
 import { buildSequentialContactName, downloadVcf } from "@/lib/vcf";
 
@@ -626,30 +624,14 @@ export default function ScrapeLeadsClient({
       lead.title,
       existing?.city
     );
-    const nicheLabel = getNicheMeta(niche).label;
     const override = leadTemplateOverrides[lead.id];
-    // On /scrape outreach, default to cold message strictly matched to category
-    const resolved = resolveLeadOutreach(niche, offerConfig, "cold", override);
-    const resolvedLabel = explicitOfferLabel || resolved.offerLabel;
-
-    const demoLink = buildLeadDemoLink(
-      resolved.demoBaseUrl,
-      niche,
-      lead.title,
-      existing?.city || "",
-      nicheLabel
-    );
-
-    const msg =
-      customMessage ??
-      renderPitchMessage(
-        resolved.template,
-        lead.title,
-        existing?.city || "",
-        lead,
-        demoLink,
-        { upiId: offerConfig.upiId }
-      );
+    const built = buildLeadOutreachMessage(lead, offerConfig, {
+      nicheOverride: niche,
+      city: existing?.city || "",
+      templateOverride: override,
+    });
+    const resolvedLabel = explicitOfferLabel || built.offerLabel;
+    const msg = customMessage ?? built.message;
 
     const url =
       mode === "desktop"
@@ -1667,12 +1649,11 @@ export default function ScrapeLeadsClient({
                 {visibleLeads.map(({ crm, scraped, nicheCategory, opportunity, serialNumber }) => {
                   const nicheMeta = getNicheMeta(nicheCategory);
                   const override = leadTemplateOverrides[crm.id];
-                  const resolvedCold = resolveLeadOutreach(
-                    nicheCategory,
-                    offerConfig,
-                    "cold",
-                    override
-                  );
+                  const rowOutreach = buildLeadOutreachMessage(scraped, offerConfig, {
+                    nicheOverride: nicheCategory,
+                    city: crm.city || "",
+                    templateOverride: override,
+                  });
                   const isCalled = calledIds.has(crm.id);
                   const telUrl = buildTelUrl(scraped.phone, scraped.whatsappPhone);
                   const serialCode = `#${String(serialNumber).padStart(2, "0")}`;
@@ -1733,11 +1714,7 @@ export default function ScrapeLeadsClient({
                             })()}
                           </div>
                           <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                            {override
-                              ? `Template Override Active (${resolvedCold.offerLabel})`
-                              : nicheCategory === "hospitality"
-                              ? "Auto Cold: Café Menu + QR Review"
-                              : "Auto Cold: All-in-One Smart QR + Shared QR Link"}
+                            {rowOutreach.indicatorLabel}
                           </p>
                         </div>
                       </div>
@@ -1863,7 +1840,9 @@ export default function ScrapeLeadsClient({
           offerConfig={offerConfig}
           templateOverride={selectedCrmLead ? leadTemplateOverrides[selectedCrmLead.id] : undefined}
           initialOverrideOpen={openDrawerInOverride}
-          defaultScriptStage="cold"
+          defaultScriptStage={
+            offerConfig.activeCategoryMessageMode === "cold" ? "cold" : "initial"
+          }
           isStarred={selectedCrmLead ? starredIds.has(selectedCrmLead.id) : false}
           isCalled={selectedCrmLead ? calledIds.has(selectedCrmLead.id) : false}
           isFollowUpDueLead={selectedCrmLead ? isFollowUpDue(selectedCrmLead, nowMs) : false}

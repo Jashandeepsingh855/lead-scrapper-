@@ -1,5 +1,6 @@
 import type { CRMLead } from "./crm-types";
 import type { ScrapedLead } from "./types";
+import { renderPitchMessage } from "./whatsapp";
 
 export type NicheCategory = "hospitality" | "medical" | "retail" | "other";
 
@@ -71,6 +72,7 @@ export interface OfferSettingsConfig {
   autoAttachMenuQr: boolean;
   autoAttachSmartQr: boolean;
   preferCustomNicheTemplate: boolean;
+  activeCategoryMessageMode: "pitch" | "cold";
   baseDemoUrl: string;
   menuQrUrl: string;
   allInOneQrUrl: string;
@@ -103,6 +105,7 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
   autoAttachMenuQr: true,
   autoAttachSmartQr: true,
   preferCustomNicheTemplate: false,
+  activeCategoryMessageMode: "pitch",
   baseDemoUrl: "",
   menuQrUrl: "",
   allInOneQrUrl: "",
@@ -188,6 +191,8 @@ export function mergeOfferSettings(
       typeof safeParsed.preferCustomNicheTemplate === "boolean"
         ? safeParsed.preferCustomNicheTemplate
         : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
+    activeCategoryMessageMode:
+      safeParsed.activeCategoryMessageMode === "cold" ? "cold" : "pitch",
     baseDemoUrl:
       typeof baseDemoOverride === "string"
         ? baseDemoOverride
@@ -522,6 +527,115 @@ export function resolveLeadOutreach(
       defaultPreset === "custom_niche"
         ? getNicheMeta(niche).shortLabel
         : SERVICE_PRESET_LABELS[defaultPreset],
+  };
+}
+
+export interface BuildOutreachOptions {
+  stageOverride?: ScriptStageId;
+  city?: string;
+  nicheOverride?: NicheCategory;
+  templateOverride?: LeadTemplateOverride;
+  quoteTotal?: number;
+}
+
+export interface BuiltLeadOutreach {
+  niche: NicheCategory;
+  nicheLabel: string;
+  nicheShortLabel: string;
+  mode: ScriptStageId;
+  modeLabel: string;
+  presetId: ServicePresetId;
+  isOverridden: boolean;
+  isCustomTemplate: boolean;
+  indicatorLabel: string;
+  demoBaseUrl: string;
+  demoUrl: string;
+  template: string;
+  message: string;
+  offerLabel: string;
+}
+
+const SCRIPT_STAGE_LABELS: Record<ScriptStageId, string> = {
+  initial: "Pitch Message",
+  cold: "Cold Message",
+  followup_48h: "48h Follow-Up",
+  followup_5d: "5d Follow-Up",
+};
+
+/**
+ * Single source of truth for building outbound WhatsApp / Copy messages across the entire app
+ * (Dashboard Queue, Focus Mode, /scrape rows, Pipeline table, and Lead Drawer).
+ */
+export function buildLeadOutreachMessage(
+  lead: Partial<ScrapedLead> & { title: string; phone?: string },
+  config: OfferSettingsConfig,
+  options?: BuildOutreachOptions
+): BuiltLeadOutreach {
+  const niche =
+    options?.nicheOverride ?? classifyNiche(lead.category, lead.title, options?.city);
+  const meta = getNicheMeta(niche);
+  const mode: ScriptStageId =
+    options?.stageOverride ??
+    (config.activeCategoryMessageMode === "cold" ? "cold" : "initial");
+  const modeLabel = SCRIPT_STAGE_LABELS[mode];
+
+  const resolved = resolveLeadOutreach(niche, config, mode, options?.templateOverride);
+  const demoUrl = buildLeadDemoLink(
+    resolved.demoBaseUrl,
+    niche,
+    lead.title,
+    options?.city || "",
+    meta.label
+  );
+
+  let isCustomTemplate = resolved.isOverridden;
+  if (!resolved.isOverridden) {
+    if (mode === "cold") {
+      isCustomTemplate =
+        resolved.template.trim() !== DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche].trim();
+    } else if (mode === "initial") {
+      const defaultRef =
+        resolved.presetId === "custom_niche"
+          ? DEFAULT_OFFER_CONFIG.nicheTemplates[niche]
+          : DEFAULT_OFFER_CONFIG.presetTemplates[resolved.presetId];
+      isCustomTemplate = resolved.template.trim() !== defaultRef.trim();
+    } else {
+      isCustomTemplate =
+        resolved.template.trim() !== DEFAULT_OFFER_CONFIG.followUpTemplates[mode].trim();
+    }
+  }
+
+  const indicatorLabel = resolved.isOverridden
+    ? `Override • ${meta.shortLabel} • ${modeLabel}`
+    : `${isCustomTemplate ? "Custom" : "Default"} • ${meta.shortLabel} • ${modeLabel}`;
+
+  const message = renderPitchMessage(
+    resolved.template,
+    lead.title,
+    options?.city || "",
+    lead,
+    demoUrl,
+    {
+      upiId: config.upiId,
+      quoteTotal: options?.quoteTotal,
+    }
+  );
+
+  return {
+    niche,
+    nicheLabel: meta.label,
+    nicheShortLabel: meta.shortLabel,
+    mode,
+    modeLabel,
+    presetId: resolved.presetId,
+    isOverridden: resolved.isOverridden,
+    isCustomTemplate,
+    indicatorLabel,
+    demoBaseUrl: resolved.demoBaseUrl,
+    demoUrl,
+    template: resolved.template,
+    message,
+    offerLabel: resolved.offerLabel,
   };
 }
 

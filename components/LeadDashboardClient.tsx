@@ -53,10 +53,9 @@ import {
   buildTelUrl,
   buildWhatsAppDesktopUrl,
   buildWhatsAppWebUrl,
-  renderPitchMessage,
 } from "@/lib/whatsapp";
 import {
-  buildLeadDemoLink,
+  buildLeadOutreachMessage,
   classifyNiche,
   computeOpportunity,
   computeWinRateAnalytics,
@@ -973,28 +972,14 @@ export default function LeadDashboardClient({
     const niche = getLeadNiche(lead);
     const nicheLabel = getNicheMeta(niche).label;
     const override = leadTemplateOverrides[lead.id];
-    const resolved = resolveLeadOutreach(niche, offerConfig, "initial", override);
-    const resolvedOfferLabel = explicitOfferLabel || resolved.offerLabel;
-
     const leadCity = getLeadCity(lead) || effectiveLocation;
-    const personalizedDemo = buildLeadDemoLink(
-      resolved.demoBaseUrl,
-      niche,
-      lead.title,
-      leadCity,
-      nicheLabel
-    );
-
-    const msg =
-      customMessage ??
-      renderPitchMessage(
-        resolved.template || pitchTemplate,
-        lead.title,
-        leadCity,
-        lead,
-        personalizedDemo,
-        { upiId: offerConfig.upiId }
-      );
+    const built = buildLeadOutreachMessage(lead, offerConfig, {
+      nicheOverride: niche,
+      city: leadCity,
+      templateOverride: override,
+    });
+    const resolvedOfferLabel = explicitOfferLabel || built.offerLabel;
+    const msg = customMessage ?? built.message;
     const url =
       mode === "desktop"
         ? buildWhatsAppDesktopUrl(lead.whatsappPhone, msg)
@@ -1095,7 +1080,12 @@ export default function LeadDashboardClient({
     const niche = getLeadNiche(lead);
     const nicheLabel = getNicheMeta(niche).label;
     const override = leadTemplateOverrides[lead.id];
-    const resolved = resolveLeadOutreach(niche, offerConfig, "cold", override);
+    const resolved = resolveLeadOutreach(
+      niche,
+      offerConfig,
+      offerConfig.activeCategoryMessageMode === "cold" ? "cold" : "initial",
+      override
+    );
     const now = new Date().toISOString();
     const baseNotes = existing?.notes || buildLeadNotes(lead);
     const updatedNotes = upsertNoteTag(baseNotes, "Offer", resolved.offerLabel);
@@ -2401,7 +2391,7 @@ export default function LeadDashboardClient({
                         const outreachResolution = resolveLeadOutreach(
                           niche,
                           offerConfig,
-                          "cold",
+                          offerConfig.activeCategoryMessageMode === "cold" ? "cold" : "initial",
                           override
                         );
                         const outreachSignal =
@@ -3295,6 +3285,9 @@ export default function LeadDashboardClient({
           offerConfig={offerConfig}
           templateOverride={selectedLead ? leadTemplateOverrides[selectedLead.id] : undefined}
           initialOverrideOpen={openDrawerInOverride}
+          defaultScriptStage={
+            offerConfig.activeCategoryMessageMode === "cold" ? "cold" : "initial"
+          }
           isStarred={selectedLead ? starredIds.has(selectedLead.id) : false}
           isCalled={selectedLead ? calledIds.has(selectedLead.id) : false}
           isFollowUpDueLead={selectedLead ? isFollowUpDue(selectedLeadCrm, nowMs) : false}

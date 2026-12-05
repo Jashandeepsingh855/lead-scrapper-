@@ -27,6 +27,7 @@ export function renderPitchMessage(
     .replace(/\{cafe_name\}/gi, safeTitle)
     .replace(/\{business_name\}/gi, safeTitle)
     .replace(/\{\{city\}\}/gi, safeCity)
+    .replace(/\{city\}/gi, safeCity)
     .replace(/\{location\}/gi, safeCity);
 
   if (safeDemo) {

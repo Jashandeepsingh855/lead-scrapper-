@@ -14,10 +14,8 @@ import {
 import type { CRMLead, CRMCheckField } from "@/lib/crm-types";
 import { countProgress, crmToScrapedLead, formatReviewCount } from "@/lib/crm";
 import {
-  buildLeadDemoLink,
+  buildLeadOutreachMessage,
   classifyNiche,
-  getNicheMeta,
-  resolveLeadOutreach,
   type LeadTemplateOverride,
   type OfferSettingsConfig,
 } from "@/lib/offers";
@@ -94,28 +92,11 @@ export default function CRMTable({
     let msg: string;
     if (offerConfig) {
       const niche = classifyNiche(lead._category || lead.niche, lead.business_name, lead.city);
-      const nicheLabel = getNicheMeta(niche).label;
-      const resolved = resolveLeadOutreach(
-        niche,
-        offerConfig,
-        "initial",
-        leadTemplateOverrides?.[lead.id]
-      );
-      const demoLink = buildLeadDemoLink(
-        resolved.demoBaseUrl,
-        niche,
-        lead.business_name,
-        lead.city,
-        nicheLabel
-      );
-      msg = renderPitchMessage(
-        resolved.template || pitchTemplate,
-        lead.business_name,
-        lead.city,
-        scraped,
-        demoLink,
-        { upiId: offerConfig.upiId }
-      );
+      msg = buildLeadOutreachMessage(scraped, offerConfig, {
+        nicheOverride: niche,
+        city: lead.city,
+        templateOverride: leadTemplateOverrides?.[lead.id],
+      }).message;
     } else {
       msg = renderPitchMessage(pitchTemplate, lead.business_name, lead.city, scraped);
     }

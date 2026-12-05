@@ -641,6 +641,7 @@ export async function saveAgencySettingsToSupabase(
       autoAttachMenuQr: config.autoAttachMenuQr,
       autoAttachSmartQr: config.autoAttachSmartQr,
       preferCustomNicheTemplate: config.preferCustomNicheTemplate,
+      activeCategoryMessageMode: config.activeCategoryMessageMode,
       menuQrUrl: config.menuQrUrl,
       allInOneQrUrl: config.allInOneQrUrl,
       menuQrImage: config.menuQrImage || "",

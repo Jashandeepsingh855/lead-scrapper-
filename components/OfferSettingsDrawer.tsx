@@ -88,7 +88,9 @@ export default function OfferSettingsDrawer({
   const [activeFollowupTab, setActiveFollowupTab] = useState<"followup_48h" | "followup_5d">(
     "followup_48h"
   );
-  const [nicheMsgKind, setNicheMsgKind] = useState<"pitch" | "cold">("pitch");
+  const [nicheMsgKind, setNicheMsgKind] = useState<"pitch" | "cold">(
+    () => config.activeCategoryMessageMode || "pitch"
+  );
 
   // Local buffered config so typing never re-renders the parent page or shifts scroll/cursor
   const [draftConfig, setDraftConfig] = useState<OfferSettingsConfig>(() => config);
@@ -118,7 +120,10 @@ export default function OfferSettingsDrawer({
   useEffect(() => {
     if (dirtyRef.current) return;
     draftRef.current = config;
-    const raf = requestAnimationFrame(() => setDraftConfig(config));
+    const raf = requestAnimationFrame(() => {
+      setDraftConfig(config);
+      setNicheMsgKind(config.activeCategoryMessageMode || "pitch");
+    });
     return () => cancelAnimationFrame(raf);
   }, [config]);
 
@@ -226,6 +231,8 @@ export default function OfferSettingsDrawer({
         scheduleCommit(
           {
             ...base,
+            preferCustomNicheTemplate: true,
+            activeCategoryMessageMode: "cold",
             categoryColdTemplates: {
               ...base.categoryColdTemplates,
               [activeNicheTab]: `${current.trim()} ${token}`,
@@ -239,6 +246,8 @@ export default function OfferSettingsDrawer({
         scheduleCommit(
           {
             ...base,
+            preferCustomNicheTemplate: true,
+            activeCategoryMessageMode: "pitch",
             nicheTemplates: {
               ...base.nicheTemplates,
               [activeNicheTab]: `${current.trim()} ${token}`,
@@ -283,11 +292,15 @@ export default function OfferSettingsDrawer({
       if (nicheMsgKind === "cold") {
         scheduleCommit({
           ...base,
+          preferCustomNicheTemplate: true,
+          activeCategoryMessageMode: "cold",
           categoryColdTemplates: { ...base.categoryColdTemplates, [activeNicheTab]: val },
         });
       } else {
         scheduleCommit({
           ...base,
+          preferCustomNicheTemplate: true,
+          activeCategoryMessageMode: "pitch",
           nicheTemplates: { ...base.nicheTemplates, [activeNicheTab]: val },
         });
       }
@@ -752,27 +765,40 @@ export default function OfferSettingsDrawer({
                     />
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      { id: "pitch" as const, label: "Pitch Message" },
-                      { id: "cold" as const, label: "Cold Message Template" },
-                    ].map((kind) => (
-                      <button
-                        key={kind.id}
-                        type="button"
-                        onClick={() => {
-                          void flushCommit();
-                          setNicheMsgKind(kind.id);
-                        }}
-                        className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
-                          nicheMsgKind === kind.id
-                            ? "bg-[#18191C] text-white"
-                            : "bg-white text-slate-600 ring-1 ring-[#ECEEF2] hover:text-[#18191C]"
-                        }`}
-                      >
-                        {kind.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { id: "pitch" as const, label: "Pitch Message" },
+                        { id: "cold" as const, label: "Cold Message Template" },
+                      ].map((kind) => (
+                        <button
+                          key={kind.id}
+                          type="button"
+                          onClick={() => {
+                            void flushCommit();
+                            setNicheMsgKind(kind.id);
+                            scheduleCommit(
+                              {
+                                ...draftRef.current,
+                                preferCustomNicheTemplate: true,
+                                activeCategoryMessageMode: kind.id,
+                              },
+                              true
+                            );
+                          }}
+                          className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
+                            nicheMsgKind === kind.id
+                              ? "bg-[#18191C] text-white"
+                              : "bg-white text-slate-600 ring-1 ring-[#ECEEF2] hover:text-[#18191C]"
+                          }`}
+                        >
+                          {kind.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="rounded-full bg-[#E9F7EF] px-2.5 py-0.5 text-[10px] font-bold text-[#14532D]">
+                      Active on Outreach
+                    </span>
                   </div>
                 </section>
               )}

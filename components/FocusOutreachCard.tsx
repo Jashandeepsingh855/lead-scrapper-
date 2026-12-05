@@ -22,10 +22,8 @@ import type { ScrapedLead } from "@/lib/types";
 import type { CRMLead } from "@/lib/crm-types";
 import { formatReviewCount } from "@/lib/crm";
 import {
-  buildLeadDemoLink,
-  DEFAULT_OFFER_CONFIG,
+  buildLeadOutreachMessage,
   getNicheMeta,
-  resolveLeadOutreach,
   type LeadTemplateOverride,
   type NicheCategory,
   type OfferSettingsConfig,
@@ -34,7 +32,6 @@ import {
   buildTelUrl,
   buildWhatsAppUniversalUrl,
   inspectIndianPhone,
-  renderPitchMessage,
 } from "@/lib/whatsapp";
 
 interface FocusOutreachCardProps {
@@ -97,38 +94,23 @@ export default function FocusOutreachCard({
   const [editedPitchById, setEditedPitchById] = useState<Record<string, string>>({});
   const [manualMode, setManualMode] = useState<"initial" | "cold" | null>(null);
 
-  const hasCustomPitch =
-    (offerConfig.nicheTemplates?.[niche]?.trim() ?? "") !==
-    DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
-  const hasCustomCold =
-    (offerConfig.categoryColdTemplates?.[niche]?.trim() ?? "") !==
-    DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche].trim();
+  const nicheMeta = getNicheMeta(niche);
+  const built = useMemo(
+    () =>
+      lead
+        ? buildLeadOutreachMessage(lead, offerConfig, {
+            nicheOverride: niche,
+            city,
+            stageOverride: manualMode ?? undefined,
+            templateOverride,
+          })
+        : null,
+    [lead, offerConfig, niche, city, manualMode, templateOverride]
+  );
 
   const activeMode: "initial" | "cold" =
-    manualMode ??
-    (offerConfig.preferCustomNicheTemplate || (hasCustomPitch && !hasCustomCold)
-      ? "initial"
-      : "cold");
-
-  const nicheMeta = getNicheMeta(niche);
-  const resolved = useMemo(
-    () => resolveLeadOutreach(niche, offerConfig, activeMode, templateOverride),
-    [niche, offerConfig, activeMode, templateOverride]
-  );
-  const autoPitch = useMemo(() => {
-    if (!lead) return "";
-    const demoUrl = buildLeadDemoLink(
-      resolved.demoBaseUrl,
-      niche,
-      lead.title,
-      city,
-      nicheMeta.label
-    );
-    return renderPitchMessage(resolved.template, lead.title, city, lead, demoUrl, {
-      upiId: offerConfig.upiId,
-    });
-  }, [lead, resolved, niche, city, nicheMeta.label, offerConfig.upiId]);
-
+    built?.mode === "cold" ? "cold" : "initial";
+  const autoPitch = built?.message ?? "";
   const activePitch = lead ? editedPitchById[lead.id] ?? autoPitch : "";
   const phoneInfo = useMemo(
     () =>
@@ -144,7 +126,7 @@ export default function FocusOutreachCard({
   const formattedReviews = lead ? formatReviewCount(lead.reviewsCount) : null;
 
   const outreachSignal =
-    niche === "hospitality" && resolved.presetId !== "smart_qr"
+    niche === "hospitality" && built?.presetId !== "smart_qr"
       ? "Menu & Review QR"
       : "All-in-One QR";
 
@@ -392,8 +374,19 @@ export default function FocusOutreachCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Live WhatsApp Pitch ({outreachSignal})
+                WhatsApp Message
               </span>
+              {built && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    built.isCustomTemplate
+                      ? "bg-[#E9F7EF] text-[#14532D]"
+                      : "bg-[#F3F4F6] text-slate-600"
+                  }`}
+                >
+                  {built.indicatorLabel}
+                </span>
+              )}
               <div
                 role="group"
                 aria-label="Template message mode"

@@ -189,9 +189,16 @@ export default function LeadDrawer({
 
   const panelRef = useRef<HTMLElement>(null);
   const pitchBoxRef = useRef<HTMLTextAreaElement>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
-    if (!lead) return;
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const activeLeadId = lead?.id ?? null;
+
+  useEffect(() => {
+    if (!activeLeadId) return;
     if (panelRef.current) {
       gsap.fromTo(
         panelRef.current,
@@ -200,11 +207,11 @@ export default function LeadDrawer({
       );
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [lead, onClose]);
+  }, [activeLeadId]);
 
   if (!lead) return null;
 

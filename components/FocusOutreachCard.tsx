@@ -23,6 +23,7 @@ import type { CRMLead } from "@/lib/crm-types";
 import { formatReviewCount } from "@/lib/crm";
 import {
   buildLeadDemoLink,
+  DEFAULT_OFFER_CONFIG,
   getNicheMeta,
   resolveLeadOutreach,
   type LeadTemplateOverride,
@@ -94,11 +95,25 @@ export default function FocusOutreachCard({
 }: FocusOutreachCardProps) {
   const [isEditingPitch, setIsEditingPitch] = useState(false);
   const [editedPitchById, setEditedPitchById] = useState<Record<string, string>>({});
+  const [manualMode, setManualMode] = useState<"initial" | "cold" | null>(null);
+
+  const hasCustomPitch =
+    (offerConfig.nicheTemplates?.[niche]?.trim() ?? "") !==
+    DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
+  const hasCustomCold =
+    (offerConfig.categoryColdTemplates?.[niche]?.trim() ?? "") !==
+    DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche].trim();
+
+  const activeMode: "initial" | "cold" =
+    manualMode ??
+    (offerConfig.preferCustomNicheTemplate || (hasCustomPitch && !hasCustomCold)
+      ? "initial"
+      : "cold");
 
   const nicheMeta = getNicheMeta(niche);
   const resolved = useMemo(
-    () => resolveLeadOutreach(niche, offerConfig, "cold", templateOverride),
-    [niche, offerConfig, templateOverride]
+    () => resolveLeadOutreach(niche, offerConfig, activeMode, templateOverride),
+    [niche, offerConfig, activeMode, templateOverride]
   );
   const autoPitch = useMemo(() => {
     if (!lead) return "";
@@ -374,10 +389,40 @@ export default function FocusOutreachCard({
 
         {/* Live Pitch Preview */}
         <div className="mt-4 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Live WhatsApp Pitch ({outreachSignal})
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Live WhatsApp Pitch ({outreachSignal})
+              </span>
+              <div
+                role="group"
+                aria-label="Template message mode"
+                className="inline-flex rounded-full bg-[#F3F4F6] p-0.5 text-[10px] font-bold"
+              >
+                {(
+                  [
+                    { id: "initial" as const, label: "Pitch" },
+                    { id: "cold" as const, label: "Cold" },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => {
+                      setManualMode(mode.id);
+                      setIsEditingPitch(false);
+                    }}
+                    className={`cursor-pointer rounded-full px-2 py-0.5 transition ${
+                      activeMode === mode.id
+                        ? "bg-[#1D1E22] text-white"
+                        : "text-slate-500 hover:text-[#1D1E22]"
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               {editedPitchById[lead.id] !== undefined && (
                 <button

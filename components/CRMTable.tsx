@@ -12,7 +12,15 @@ import {
   Star,
 } from "lucide-react";
 import type { CRMLead, CRMCheckField } from "@/lib/crm-types";
-import { countProgress, formatReviewCount } from "@/lib/crm";
+import { countProgress, crmToScrapedLead, formatReviewCount } from "@/lib/crm";
+import {
+  buildLeadDemoLink,
+  classifyNiche,
+  getNicheMeta,
+  resolveLeadOutreach,
+  type LeadTemplateOverride,
+  type OfferSettingsConfig,
+} from "@/lib/offers";
 import { upsertSingleLeadToSupabase } from "@/lib/supabase";
 import {
   buildTelUrl,
@@ -33,6 +41,8 @@ const CHECK_STAGES: { key: CRMCheckField; label: string; short: string }[] = [
 interface CRMTableProps {
   leads: CRMLead[];
   pitchTemplate: string;
+  offerConfig?: OfferSettingsConfig;
+  leadTemplateOverrides?: Record<string, LeadTemplateOverride>;
   onUpdateLead: (id: string, patch: Partial<CRMLead>) => void;
   onSynced?: () => void;
 }
@@ -40,6 +50,8 @@ interface CRMTableProps {
 export default function CRMTable({
   leads,
   pitchTemplate,
+  offerConfig,
+  leadTemplateOverrides,
   onUpdateLead,
   onSynced,
 }: CRMTableProps) {
@@ -78,9 +90,35 @@ export default function CRMTable({
   }
 
   function handleWhatsApp(lead: CRMLead, mode: "desktop" | "web") {
-    const msg = renderPitchMessage(pitchTemplate, lead.business_name, lead.city, {
-      phone: lead.contact,
-    });
+    const scraped = crmToScrapedLead(lead);
+    let msg: string;
+    if (offerConfig) {
+      const niche = classifyNiche(lead._category || lead.niche, lead.business_name, lead.city);
+      const nicheLabel = getNicheMeta(niche).label;
+      const resolved = resolveLeadOutreach(
+        niche,
+        offerConfig,
+        "initial",
+        leadTemplateOverrides?.[lead.id]
+      );
+      const demoLink = buildLeadDemoLink(
+        resolved.demoBaseUrl,
+        niche,
+        lead.business_name,
+        lead.city,
+        nicheLabel
+      );
+      msg = renderPitchMessage(
+        resolved.template || pitchTemplate,
+        lead.business_name,
+        lead.city,
+        scraped,
+        demoLink,
+        { upiId: offerConfig.upiId }
+      );
+    } else {
+      msg = renderPitchMessage(pitchTemplate, lead.business_name, lead.city, scraped);
+    }
     const phone = lead._whatsappPhone || lead.contact;
     const url =
       mode === "desktop"

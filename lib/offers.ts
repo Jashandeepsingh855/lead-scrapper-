@@ -154,6 +154,105 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
 
 const OFFER_SETTINGS_STORAGE_KEY = "leadflow_offer_settings_v1";
 
+function mergeNicheRecord(
+  defaults: Record<NicheCategory, string>,
+  incoming?: Partial<Record<NicheCategory, string>> | null
+): Record<NicheCategory, string> {
+  return {
+    hospitality:
+      typeof incoming?.hospitality === "string" ? incoming.hospitality : defaults.hospitality,
+    medical: typeof incoming?.medical === "string" ? incoming.medical : defaults.medical,
+    retail: typeof incoming?.retail === "string" ? incoming.retail : defaults.retail,
+    other: typeof incoming?.other === "string" ? incoming.other : defaults.other,
+  };
+}
+
+/** Safe, non-clobbering merge for localStorage & Supabase OfferSettingsConfig */
+export function mergeOfferSettings(
+  parsed?: (Partial<OfferSettingsConfig> & { demoLink?: string }) | null,
+  baseDemoOverride?: string,
+  upiOverride?: string,
+  pricingOverride?: QuoteServiceItem[] | null
+): OfferSettingsConfig {
+  const safeParsed = parsed || {};
+  return {
+    autoAttachMenuQr:
+      typeof safeParsed.autoAttachMenuQr === "boolean"
+        ? safeParsed.autoAttachMenuQr
+        : DEFAULT_OFFER_CONFIG.autoAttachMenuQr,
+    autoAttachSmartQr:
+      typeof safeParsed.autoAttachSmartQr === "boolean"
+        ? safeParsed.autoAttachSmartQr
+        : DEFAULT_OFFER_CONFIG.autoAttachSmartQr,
+    preferCustomNicheTemplate:
+      typeof safeParsed.preferCustomNicheTemplate === "boolean"
+        ? safeParsed.preferCustomNicheTemplate
+        : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
+    baseDemoUrl:
+      typeof baseDemoOverride === "string"
+        ? baseDemoOverride
+        : typeof safeParsed.baseDemoUrl === "string"
+        ? safeParsed.baseDemoUrl
+        : typeof safeParsed.demoLink === "string"
+        ? safeParsed.demoLink
+        : "",
+    menuQrUrl: typeof safeParsed.menuQrUrl === "string" ? safeParsed.menuQrUrl : "",
+    allInOneQrUrl:
+      typeof safeParsed.allInOneQrUrl === "string" ? safeParsed.allInOneQrUrl : "",
+    menuQrImage: typeof safeParsed.menuQrImage === "string" ? safeParsed.menuQrImage : "",
+    allInOneQrImage:
+      typeof safeParsed.allInOneQrImage === "string" ? safeParsed.allInOneQrImage : "",
+    categoryDemoUrls: mergeNicheRecord(
+      DEFAULT_OFFER_CONFIG.categoryDemoUrls,
+      safeParsed.categoryDemoUrls
+    ),
+    upiId:
+      typeof upiOverride === "string"
+        ? upiOverride
+        : typeof safeParsed.upiId === "string"
+        ? safeParsed.upiId
+        : "",
+    quoteServices:
+      Array.isArray(pricingOverride) && pricingOverride.length > 0
+        ? pricingOverride
+        : Array.isArray(safeParsed.quoteServices) && safeParsed.quoteServices.length > 0
+        ? safeParsed.quoteServices
+        : DEFAULT_QUOTE_SERVICES,
+    presetTemplates: {
+      menu_redesign:
+        typeof safeParsed.presetTemplates?.menu_redesign === "string"
+          ? safeParsed.presetTemplates.menu_redesign
+          : DEFAULT_OFFER_CONFIG.presetTemplates.menu_redesign,
+      smart_qr:
+        typeof safeParsed.presetTemplates?.smart_qr === "string"
+          ? safeParsed.presetTemplates.smart_qr
+          : DEFAULT_OFFER_CONFIG.presetTemplates.smart_qr,
+      hospitality_bundle:
+        typeof safeParsed.presetTemplates?.hospitality_bundle === "string"
+          ? safeParsed.presetTemplates.hospitality_bundle
+          : DEFAULT_OFFER_CONFIG.presetTemplates.hospitality_bundle,
+    },
+    nicheTemplates: mergeNicheRecord(
+      DEFAULT_OFFER_CONFIG.nicheTemplates,
+      safeParsed.nicheTemplates
+    ),
+    categoryColdTemplates: mergeNicheRecord(
+      DEFAULT_OFFER_CONFIG.categoryColdTemplates,
+      safeParsed.categoryColdTemplates
+    ),
+    followUpTemplates: {
+      followup_48h:
+        typeof safeParsed.followUpTemplates?.followup_48h === "string"
+          ? safeParsed.followUpTemplates.followup_48h
+          : DEFAULT_OFFER_CONFIG.followUpTemplates.followup_48h,
+      followup_5d:
+        typeof safeParsed.followUpTemplates?.followup_5d === "string"
+          ? safeParsed.followUpTemplates.followup_5d
+          : DEFAULT_OFFER_CONFIG.followUpTemplates.followup_5d,
+    },
+  };
+}
+
 /** Persistence adapter for OfferSettingsConfig (synced with Supabase agency_settings) */
 export function loadOfferSettings(): OfferSettingsConfig {
   if (typeof window === "undefined") return DEFAULT_OFFER_CONFIG;
@@ -161,55 +260,7 @@ export function loadOfferSettings(): OfferSettingsConfig {
     const raw = localStorage.getItem(OFFER_SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_OFFER_CONFIG;
     const parsed = JSON.parse(raw) as Partial<OfferSettingsConfig> & { demoLink?: string };
-    return {
-      autoAttachMenuQr:
-        typeof parsed.autoAttachMenuQr === "boolean"
-          ? parsed.autoAttachMenuQr
-          : DEFAULT_OFFER_CONFIG.autoAttachMenuQr,
-      autoAttachSmartQr:
-        typeof parsed.autoAttachSmartQr === "boolean"
-          ? parsed.autoAttachSmartQr
-          : DEFAULT_OFFER_CONFIG.autoAttachSmartQr,
-      preferCustomNicheTemplate:
-        typeof parsed.preferCustomNicheTemplate === "boolean"
-          ? parsed.preferCustomNicheTemplate
-          : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
-      baseDemoUrl:
-        typeof parsed.baseDemoUrl === "string"
-          ? parsed.baseDemoUrl
-          : typeof parsed.demoLink === "string"
-          ? parsed.demoLink
-          : "",
-      menuQrUrl: typeof parsed.menuQrUrl === "string" ? parsed.menuQrUrl : "",
-      allInOneQrUrl: typeof parsed.allInOneQrUrl === "string" ? parsed.allInOneQrUrl : "",
-      menuQrImage: typeof parsed.menuQrImage === "string" ? parsed.menuQrImage : "",
-      allInOneQrImage: typeof parsed.allInOneQrImage === "string" ? parsed.allInOneQrImage : "",
-      categoryDemoUrls: {
-        ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
-        ...(parsed.categoryDemoUrls || {}),
-      },
-      upiId: typeof parsed.upiId === "string" ? parsed.upiId : "",
-      quoteServices:
-        Array.isArray(parsed.quoteServices) && parsed.quoteServices.length > 0
-          ? parsed.quoteServices
-          : DEFAULT_QUOTE_SERVICES,
-      presetTemplates: {
-        ...DEFAULT_OFFER_CONFIG.presetTemplates,
-        ...(parsed.presetTemplates || {}),
-      },
-      nicheTemplates: {
-        ...DEFAULT_OFFER_CONFIG.nicheTemplates,
-        ...(parsed.nicheTemplates || {}),
-      },
-      categoryColdTemplates: {
-        ...DEFAULT_OFFER_CONFIG.categoryColdTemplates,
-        ...(parsed.categoryColdTemplates || {}),
-      },
-      followUpTemplates: {
-        ...DEFAULT_OFFER_CONFIG.followUpTemplates,
-        ...(parsed.followUpTemplates || {}),
-      },
-    };
+    return mergeOfferSettings(parsed);
   } catch {
     return DEFAULT_OFFER_CONFIG;
   }
@@ -266,20 +317,22 @@ export function classifyNiche(
   searchQuery?: string
 ): NicheCategory {
   const categoryTrimmed = (category ?? "").trim();
-  const titleMatch = classifyText(title ?? "");
-  const isGenericOrOverriddenLabel =
-    !categoryTrimmed ||
-    categoryTrimmed === "Other Businesses" ||
-    categoryTrimmed === "Cafés & Restaurants";
+  const titleTrimmed = (title ?? "").trim();
+  const titleMatch = classifyText(titleTrimmed);
 
-  // Let explicit business-name signals (e.g. "Textiles", "Wear", "Boutique", "Store", "Clinic")
-  // recover rows even if a previous CRM sync left a generic or stale category label.
-  if (titleMatch && (titleMatch === "retail" || titleMatch === "medical" || isGenericOrOverriddenLabel)) {
-    return titleMatch;
+  // Explicit clothing/textile signals in business title always beat stale hospitality labels
+  if (EXPLICIT_CLOTHING_RE.test(titleTrimmed) && !EXPLICIT_HOSPITALITY_RE.test(titleTrimmed)) {
+    return "retail";
   }
 
-  const ownMatch = classifyText(`${categoryTrimmed} ${title ?? ""}`);
-  if (ownMatch) return ownMatch;
+  // Trust explicit canonical CRM niche labels when non-generic
+  if (categoryTrimmed === "Hospitals & Clinics") return "medical";
+  if (categoryTrimmed === "Clothing, Salons & Retail") return "retail";
+
+  const categoryMatch = classifyText(categoryTrimmed);
+  if (categoryMatch) return categoryMatch;
+
+  if (titleMatch) return titleMatch;
 
   return classifyText(searchQuery ?? "") ?? "other";
 }
@@ -288,16 +341,21 @@ export function getNicheMeta(niche: NicheCategory): NicheMeta {
   return NICHE_CATEGORIES.find((c) => c.id === niche) || NICHE_CATEGORIES[3];
 }
 
+function pickNonEmptyTemplate(value: string | undefined, fallback: string): string {
+  return value && value.trim().length > 0 ? value : fallback;
+}
+
 /** Smart niche-to-pitch auto-selection enforcing strict Smart QR isolation for non-hospitality leads */
 export function resolveDefaultOfferForNiche(
   niche: NicheCategory,
   config: OfferSettingsConfig
 ): ServicePresetId {
+  const customPitch = config.nicheTemplates?.[niche]?.trim() ?? "";
+  const defaultPitch = DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
+  const hasCustomCategoryPitch = customPitch.length > 0 && customPitch !== defaultPitch;
+
   if (niche === "hospitality") {
-    const hasCustomHospitalityPitch =
-      config.nicheTemplates.hospitality?.trim() !==
-      DEFAULT_OFFER_CONFIG.nicheTemplates.hospitality.trim();
-    if (config.preferCustomNicheTemplate || hasCustomHospitalityPitch) return "custom_niche";
+    if (config.preferCustomNicheTemplate || hasCustomCategoryPitch) return "custom_niche";
     if (config.autoAttachMenuQr && config.autoAttachSmartQr) return "hospitality_bundle";
     if (config.autoAttachMenuQr) return "menu_redesign";
     if (config.autoAttachSmartQr) return "smart_qr";
@@ -305,8 +363,6 @@ export function resolveDefaultOfferForNiche(
   }
 
   // Strictly exclude Menu QR / Menu Redesign for clothing, retail, medical, and general leads
-  const hasCustomCategoryPitch =
-    config.nicheTemplates[niche]?.trim() !== DEFAULT_OFFER_CONFIG.nicheTemplates[niche].trim();
   if (config.preferCustomNicheTemplate || hasCustomCategoryPitch) return "custom_niche";
   return "smart_qr";
 }
@@ -323,8 +379,16 @@ export function resolveOfferTemplate(
     (presetId === "hospitality_bundle" || presetId === "menu_redesign")
       ? "smart_qr"
       : presetId;
-  if (safePreset === "custom_niche") return config.nicheTemplates[niche];
-  return config.presetTemplates[safePreset];
+  if (safePreset === "custom_niche") {
+    return pickNonEmptyTemplate(
+      config.nicheTemplates?.[niche],
+      DEFAULT_OFFER_CONFIG.nicheTemplates[niche]
+    );
+  }
+  return pickNonEmptyTemplate(
+    config.presetTemplates?.[safePreset],
+    DEFAULT_OFFER_CONFIG.presetTemplates[safePreset]
+  );
 }
 
 /**
@@ -406,10 +470,11 @@ export function resolveLeadOutreach(
       return {
         presetId: requestedPreset,
         template:
-          stage === "cold" && requestedPreset === "custom_niche"
-            ? config.categoryColdTemplates[niche]
-            : stage === "cold"
-            ? config.categoryColdTemplates[niche]
+          stage === "cold"
+            ? pickNonEmptyTemplate(
+                config.categoryColdTemplates?.[niche],
+                DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche]
+              )
             : resolveOfferTemplate(requestedPreset, niche, config),
         demoBaseUrl,
         isOverridden: true,
@@ -421,7 +486,10 @@ export function resolveLeadOutreach(
   if (stage === "followup_48h" || stage === "followup_5d") {
     return {
       presetId: defaultPreset,
-      template: config.followUpTemplates[stage],
+      template: pickNonEmptyTemplate(
+        config.followUpTemplates?.[stage],
+        DEFAULT_OFFER_CONFIG.followUpTemplates[stage]
+      ),
       demoBaseUrl,
       isOverridden: Boolean(override),
       offerLabel: SERVICE_PRESET_LABELS[defaultPreset],
@@ -429,13 +497,12 @@ export function resolveLeadOutreach(
   }
 
   if (stage === "cold") {
-    const customCold = config.categoryColdTemplates[niche]?.trim();
     return {
       presetId: defaultPreset,
-      template:
-        niche === "hospitality"
-          ? customCold || config.presetTemplates.hospitality_bundle
-          : customCold || DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche],
+      template: pickNonEmptyTemplate(
+        config.categoryColdTemplates?.[niche],
+        DEFAULT_OFFER_CONFIG.categoryColdTemplates[niche]
+      ),
       demoBaseUrl,
       isOverridden: false,
       offerLabel:

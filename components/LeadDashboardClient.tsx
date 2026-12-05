@@ -952,7 +952,7 @@ export default function LeadDashboardClient({
     const record: CRMLead = {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       business_name: lead.title,
-      city: effectiveLocation || existing?.city || "Local",
+      city: getLeadCity(lead) || effectiveLocation || existing?.city || "Local",
       niche: nicheLabel,
       contact: lead.whatsappPhone || lead.phone,
       notes: updatedNotes,
@@ -976,11 +976,12 @@ export default function LeadDashboardClient({
     const resolved = resolveLeadOutreach(niche, offerConfig, "initial", override);
     const resolvedOfferLabel = explicitOfferLabel || resolved.offerLabel;
 
+    const leadCity = getLeadCity(lead) || effectiveLocation;
     const personalizedDemo = buildLeadDemoLink(
       resolved.demoBaseUrl,
       niche,
       lead.title,
-      effectiveLocation,
+      leadCity,
       nicheLabel
     );
 
@@ -989,7 +990,7 @@ export default function LeadDashboardClient({
       renderPitchMessage(
         resolved.template || pitchTemplate,
         lead.title,
-        effectiveLocation,
+        leadCity,
         lead,
         personalizedDemo,
         { upiId: offerConfig.upiId }
@@ -1008,7 +1009,7 @@ export default function LeadDashboardClient({
     const record: CRMLead = {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       business_name: lead.title,
-      city: effectiveLocation || existing?.city || "Local",
+      city: leadCity || existing?.city || "Local",
       niche: nicheLabel,
       contact: lead.whatsappPhone || lead.phone,
       msg_sent: true,
@@ -1054,7 +1055,7 @@ export default function LeadDashboardClient({
     const record: CRMLead = {
       ...(existing || scrapedToCRM(lead, searchQuery)),
       business_name: lead.title,
-      city: effectiveLocation || existing?.city || "Local",
+      city: getLeadCity(lead) || effectiveLocation || existing?.city || "Local",
       niche: nicheLabel,
       contact: lead.whatsappPhone || lead.phone,
       msg_sent: true,
@@ -2775,6 +2776,8 @@ export default function LeadDashboardClient({
             <CRMTable
               leads={filteredCRMLeads}
               pitchTemplate={pitchTemplate}
+              offerConfig={offerConfig}
+              leadTemplateOverrides={leadTemplateOverrides}
               onUpdateLead={(id, patch) => handleUpdateCRMLead(id, patch)}
               onSynced={triggerSyncPulse}
             />
@@ -3288,7 +3291,7 @@ export default function LeadDashboardClient({
           serialName={selectedLeadSerial}
           nicheCategory={selectedLead ? getLeadNiche(selectedLead) : "other"}
           crmLead={selectedLeadCrm}
-          location={effectiveLocation}
+          location={selectedLead ? getLeadCity(selectedLead) || effectiveLocation : effectiveLocation}
           offerConfig={offerConfig}
           templateOverride={selectedLead ? leadTemplateOverrides[selectedLead.id] : undefined}
           initialOverrideOpen={openDrawerInOverride}
@@ -3326,8 +3329,10 @@ export default function LeadDashboardClient({
           batchSize={batchSize}
           onChange={(next) => {
             setOfferConfig(next);
-            saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
+            saveOfferSettings(next);
+            return saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
               if (r.ok) triggerSyncPulse();
+              return r.ok;
             });
           }}
           onBatchSettingsChange={(nextDaily, nextBatch) => {

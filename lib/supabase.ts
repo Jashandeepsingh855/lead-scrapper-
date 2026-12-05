@@ -3,8 +3,7 @@ import { createClient, isSupabaseConfigured } from "./supabase/client";
 import type { CRMLead } from "./crm-types";
 import { exportCSV, parseReviewCountFromNotes } from "./crm";
 import {
-  DEFAULT_OFFER_CONFIG,
-  DEFAULT_QUOTE_SERVICES,
+  mergeOfferSettings,
   normalizePhoneKey,
   parseQuoteAmountFromNotes,
   type OfferSettingsConfig,
@@ -35,6 +34,7 @@ let inFlightSettingsPromise: Promise<{
   dailyLimit: number;
   batchSize: number;
 } | null> | null = null;
+let latestSettingsSaveSeq = 0;
 
 export function getCachedMemoryLeads(): CRMLead[] | null {
   return cachedLeads;
@@ -604,50 +604,7 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
       const parsed = {
         dailyLimit: row.daily_limit || 20,
         batchSize: row.batch_size || 5,
-        config: {
-          autoAttachMenuQr:
-            typeof tpl.autoAttachMenuQr === "boolean"
-              ? tpl.autoAttachMenuQr
-              : DEFAULT_OFFER_CONFIG.autoAttachMenuQr,
-          autoAttachSmartQr:
-            typeof tpl.autoAttachSmartQr === "boolean"
-              ? tpl.autoAttachSmartQr
-              : DEFAULT_OFFER_CONFIG.autoAttachSmartQr,
-          preferCustomNicheTemplate:
-            typeof tpl.preferCustomNicheTemplate === "boolean"
-              ? tpl.preferCustomNicheTemplate
-              : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
-          baseDemoUrl: row.base_demo_url || "",
-          menuQrUrl: typeof tpl.menuQrUrl === "string" ? tpl.menuQrUrl : "",
-          allInOneQrUrl: typeof tpl.allInOneQrUrl === "string" ? tpl.allInOneQrUrl : "",
-          menuQrImage: typeof tpl.menuQrImage === "string" ? tpl.menuQrImage : "",
-          allInOneQrImage: typeof tpl.allInOneQrImage === "string" ? tpl.allInOneQrImage : "",
-          categoryDemoUrls: {
-            ...DEFAULT_OFFER_CONFIG.categoryDemoUrls,
-            ...(tpl.categoryDemoUrls || {}),
-          },
-          upiId: row.upi_id || "",
-          quoteServices:
-            Array.isArray(row.pricing) && row.pricing.length > 0
-              ? row.pricing
-              : DEFAULT_QUOTE_SERVICES,
-          presetTemplates: {
-            ...DEFAULT_OFFER_CONFIG.presetTemplates,
-            ...(tpl.presetTemplates || {}),
-          },
-          nicheTemplates: {
-            ...DEFAULT_OFFER_CONFIG.nicheTemplates,
-            ...(tpl.nicheTemplates || {}),
-          },
-          categoryColdTemplates: {
-            ...DEFAULT_OFFER_CONFIG.categoryColdTemplates,
-            ...(tpl.categoryColdTemplates || {}),
-          },
-          followUpTemplates: {
-            ...DEFAULT_OFFER_CONFIG.followUpTemplates,
-            ...(tpl.followUpTemplates || {}),
-          },
-        },
+        config: mergeOfferSettings(tpl, row.base_demo_url || "", row.upi_id || "", row.pricing),
       };
       cachedSettings = parsed;
       cachedSettingsAt = Date.now();
@@ -660,12 +617,16 @@ export async function loadAgencySettingsFromSupabase(): Promise<{
   return inFlightSettingsPromise;
 }
 
-/** Save user agency settings to Supabase */
+/** Save user agency settings to Supabase (with latest-write sequence guard) */
 export async function saveAgencySettingsToSupabase(
   config: OfferSettingsConfig,
   dailyLimit = 20,
   batchSize = 5
 ): Promise<{ ok: boolean; error?: string }> {
+  const saveSeq = ++latestSettingsSaveSeq;
+  cachedSettings = { config, dailyLimit, batchSize };
+  cachedSettingsAt = Date.now();
+
   if (!supabase) return { ok: false, error: "Supabase not configured" };
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Sign in required" };
@@ -703,8 +664,10 @@ export async function saveAgencySettingsToSupabase(
     );
     if (!error) {
       settingsHasUserIdColumn = true;
-      cachedSettings = { config, dailyLimit, batchSize };
-      cachedSettingsAt = Date.now();
+      if (saveSeq === latestSettingsSaveSeq) {
+        cachedSettings = { config, dailyLimit, batchSize };
+        cachedSettingsAt = Date.now();
+      }
       return { ok: true };
     }
     if (!isSchemaColumnOrConflictError(error)) {
@@ -718,7 +681,9 @@ export async function saveAgencySettingsToSupabase(
     .upsert({ id: "default", ...basePayload }, { onConflict: "id" });
 
   if (legacyErr) return { ok: false, error: legacyErr.message };
-  cachedSettings = { config, dailyLimit, batchSize };
-  cachedSettingsAt = Date.now();
+  if (saveSeq === latestSettingsSaveSeq) {
+    cachedSettings = { config, dailyLimit, batchSize };
+    cachedSettingsAt = Date.now();
+  }
   return { ok: true };
 }

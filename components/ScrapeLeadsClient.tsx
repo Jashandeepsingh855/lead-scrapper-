@@ -1904,8 +1904,10 @@ export default function ScrapeLeadsClient({
           batchSize={batchSize}
           onChange={(next) => {
             setOfferConfig(next);
-            saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
+            saveOfferSettings(next);
+            return saveAgencySettingsToSupabase(next, dailyLimit, batchSize).then((r) => {
               if (r.ok) flashSync("Saved rules");
+              return r.ok;
             });
           }}
           onBatchSettingsChange={(nextDaily, nextBatch) => {

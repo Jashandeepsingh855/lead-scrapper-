@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import {
   Check,
@@ -25,7 +25,7 @@ interface OfferSettingsDrawerProps {
   open: boolean;
   onClose: () => void;
   config: OfferSettingsConfig;
-  onChange: (next: OfferSettingsConfig) => void;
+  onChange: (next: OfferSettingsConfig) => Promise<boolean | void> | void;
   dailyLimit?: number;
   batchSize?: number;
   onBatchSettingsChange?: (dailyLimit: number, batchSize: number) => void;
@@ -89,11 +89,105 @@ export default function OfferSettingsDrawer({
     "followup_48h"
   );
   const [nicheMsgKind, setNicheMsgKind] = useState<"pitch" | "cold">("pitch");
+
+  // Local buffered config so typing never re-renders the parent page or shifts scroll/cursor
+  const [draftConfig, setDraftConfig] = useState<OfferSettingsConfig>(() => config);
+  const draftRef = useRef<OfferSettingsConfig>(config);
+  const dirtyRef = useRef<boolean>(false);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [dailyLimitDraft, setDailyLimitDraft] = useState<string>(() => String(dailyLimit));
   const [batchSizeDraft, setBatchSizeDraft] = useState<string>(() => String(batchSize));
   const [resetDone, setResetDone] = useState(false);
-  const panelRef = useRef<HTMLElement>(null);
 
+  const panelRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  const onChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  // Sync external config updates only when user is not actively typing dirty changes
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    draftRef.current = config;
+    const raf = requestAnimationFrame(() => setDraftConfig(config));
+    return () => cancelAnimationFrame(raf);
+  }, [config]);
+
+  const flushCommit = useCallback(async (overrideConfig?: OfferSettingsConfig) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (!dirtyRef.current && !overrideConfig) return;
+
+    const payload = overrideConfig ?? draftRef.current;
+    dirtyRef.current = false;
+    setSaveState("saving");
+    try {
+      await onChangeRef.current(payload);
+      setSaveState("saved");
+      if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
+      savedBadgeTimerRef.current = setTimeout(() => setSaveState("idle"), 2000);
+    } catch {
+      setSaveState("idle");
+    }
+  }, []);
+
+  const scheduleCommit = useCallback(
+    (next: OfferSettingsConfig, immediate = false) => {
+      draftRef.current = next;
+      setDraftConfig(next);
+      dirtyRef.current = true;
+      setSaveState("saving");
+
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+
+      if (immediate) {
+        void flushCommit(next);
+        return;
+      }
+
+      debounceTimerRef.current = setTimeout(() => {
+        void flushCommit(draftRef.current);
+      }, 450);
+    },
+    [flushCommit]
+  );
+
+  const handleCloseCleanly = useCallback(() => {
+    void flushCommit();
+    onCloseRef.current();
+  }, [flushCommit]);
+
+  // Flush unsaved edits cleanly on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      if (savedBadgeTimerRef.current) {
+        clearTimeout(savedBadgeTimerRef.current);
+      }
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        void onChangeRef.current(draftRef.current);
+      }
+    };
+  }, []);
+
+  // Play entrance animation ONLY once when drawer opens (never on parent re-renders)
   useEffect(() => {
     if (!open || !panelRef.current) return;
     gsap.fromTo(
@@ -102,91 +196,105 @@ export default function OfferSettingsDrawer({
       { x: 0, opacity: 1, duration: 0.24, ease: "power3.out", clearProps: "transform" }
     );
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleCloseCleanly();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, handleCloseCleanly]);
 
   if (!open) return null;
 
   function insertToken(token: string) {
+    const base = draftRef.current;
     if (activePreset === "followups") {
-      const current = config.followUpTemplates[activeFollowupTab];
+      const current = base.followUpTemplates[activeFollowupTab];
       if (current.includes(token)) return;
-      onChange({
-        ...config,
-        followUpTemplates: {
-          ...config.followUpTemplates,
-          [activeFollowupTab]: `${current.trim()} ${token}`,
+      scheduleCommit(
+        {
+          ...base,
+          followUpTemplates: {
+            ...base.followUpTemplates,
+            [activeFollowupTab]: `${current.trim()} ${token}`,
+          },
         },
-      });
+        true
+      );
     } else if (activePreset === "custom_niche") {
       if (nicheMsgKind === "cold") {
-        const current = config.categoryColdTemplates[activeNicheTab];
+        const current = base.categoryColdTemplates[activeNicheTab];
         if (current.includes(token)) return;
-        onChange({
-          ...config,
-          categoryColdTemplates: {
-            ...config.categoryColdTemplates,
-            [activeNicheTab]: `${current.trim()} ${token}`,
+        scheduleCommit(
+          {
+            ...base,
+            categoryColdTemplates: {
+              ...base.categoryColdTemplates,
+              [activeNicheTab]: `${current.trim()} ${token}`,
+            },
           },
-        });
+          true
+        );
       } else {
-        const current = config.nicheTemplates[activeNicheTab];
+        const current = base.nicheTemplates[activeNicheTab];
         if (current.includes(token)) return;
-        onChange({
-          ...config,
-          nicheTemplates: {
-            ...config.nicheTemplates,
-            [activeNicheTab]: `${current.trim()} ${token}`,
+        scheduleCommit(
+          {
+            ...base,
+            nicheTemplates: {
+              ...base.nicheTemplates,
+              [activeNicheTab]: `${current.trim()} ${token}`,
+            },
           },
-        });
+          true
+        );
       }
     } else {
-      const current = config.presetTemplates[activePreset];
+      const current = base.presetTemplates[activePreset];
       if (current.includes(token)) return;
-      onChange({
-        ...config,
-        presetTemplates: {
-          ...config.presetTemplates,
-          [activePreset]: `${current.trim()} ${token}`,
+      scheduleCommit(
+        {
+          ...base,
+          presetTemplates: {
+            ...base.presetTemplates,
+            [activePreset]: `${current.trim()} ${token}`,
+          },
         },
-      });
+        true
+      );
     }
   }
 
   const currentTemplateValue =
     activePreset === "followups"
-      ? config.followUpTemplates[activeFollowupTab]
+      ? draftConfig.followUpTemplates[activeFollowupTab]
       : activePreset === "custom_niche"
       ? nicheMsgKind === "cold"
-        ? config.categoryColdTemplates[activeNicheTab]
-        : config.nicheTemplates[activeNicheTab]
-      : config.presetTemplates[activePreset];
+        ? draftConfig.categoryColdTemplates[activeNicheTab]
+        : draftConfig.nicheTemplates[activeNicheTab]
+      : draftConfig.presetTemplates[activePreset];
 
   function handleTemplateChange(val: string) {
+    const base = draftRef.current;
     if (activePreset === "followups") {
-      onChange({
-        ...config,
-        followUpTemplates: { ...config.followUpTemplates, [activeFollowupTab]: val },
+      scheduleCommit({
+        ...base,
+        followUpTemplates: { ...base.followUpTemplates, [activeFollowupTab]: val },
       });
     } else if (activePreset === "custom_niche") {
       if (nicheMsgKind === "cold") {
-        onChange({
-          ...config,
-          categoryColdTemplates: { ...config.categoryColdTemplates, [activeNicheTab]: val },
+        scheduleCommit({
+          ...base,
+          categoryColdTemplates: { ...base.categoryColdTemplates, [activeNicheTab]: val },
         });
       } else {
-        onChange({
-          ...config,
-          nicheTemplates: { ...config.nicheTemplates, [activeNicheTab]: val },
+        scheduleCommit({
+          ...base,
+          nicheTemplates: { ...base.nicheTemplates, [activeNicheTab]: val },
         });
       }
     } else {
-      onChange({
-        ...config,
-        presetTemplates: { ...config.presetTemplates, [activePreset]: val },
+      scheduleCommit({
+        ...base,
+        presetTemplates: { ...base.presetTemplates, [activePreset]: val },
       });
     }
   }
@@ -194,17 +302,25 @@ export default function OfferSettingsDrawer({
   function handleQuotePriceChange(id: string, rawPrice: string) {
     const val = parseInt(rawPrice, 10);
     const nextPrice = Number.isFinite(val) && val >= 0 ? val : 0;
-    onChange({
-      ...config,
-      quoteServices: config.quoteServices.map((s) =>
+    const base = draftRef.current;
+    scheduleCommit({
+      ...base,
+      quoteServices: base.quoteServices.map((s) =>
         s.id === id ? { ...s, price: nextPrice } : s
       ),
     });
   }
 
+  const saveIndicatorText =
+    saveState === "saving"
+      ? "Saving..."
+      : saveState === "saved"
+      ? "Saved"
+      : "Changes save automatically";
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-[#18191C]/55 backdrop-blur-[2px]">
-      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0" onClick={handleCloseCleanly} aria-hidden="true" />
       <aside
         ref={panelRef}
         className="relative z-10 flex h-[100dvh] w-full max-w-xl flex-col overflow-hidden bg-white shadow-2xl sm:rounded-l-[28px]"
@@ -227,7 +343,7 @@ export default function OfferSettingsDrawer({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseCleanly}
               aria-label="Close Offer Settings"
               className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F4F5F7] text-[#18191C] transition hover:bg-[#E5E7EB]"
             >
@@ -248,7 +364,10 @@ export default function OfferSettingsDrawer({
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  onClick={() => setActiveSection(tab.id)}
+                  onClick={() => {
+                    void flushCommit();
+                    setActiveSection(tab.id);
+                  }}
                   className={`min-h-[36px] cursor-pointer rounded-xl px-2 py-1.5 text-[11px] font-bold transition sm:text-xs ${
                     selected
                       ? "bg-[#18191C] text-white shadow-xs"
@@ -286,28 +405,33 @@ export default function OfferSettingsDrawer({
                       key: "autoAttachMenuQr" as const,
                       title: "Menu Redesign + QR Menu",
                       desc: "Applies to Cafés & Restaurants (pairs with Smart QR for Combined Bundle)",
-                      checked: config.autoAttachMenuQr,
+                      checked: draftConfig.autoAttachMenuQr,
                       accent: "bg-[#FAF4E6] ring-[#F2E6CA]",
                     },
                     {
                       key: "autoAttachSmartQr" as const,
                       title: "All-in-One Smart QR Stand",
                       desc: "Google Reviews + 1-Tap Contact Save & Call + WhatsApp + IG",
-                      checked: config.autoAttachSmartQr,
+                      checked: draftConfig.autoAttachSmartQr,
                       accent: "bg-[#EFF6FF] ring-[#DBEAFE]",
                     },
                     {
                       key: "preferCustomNicheTemplate" as const,
                       title: "Prefer Custom Niche Templates",
                       desc: "Load each category's custom template first when opening a lead",
-                      checked: config.preferCustomNicheTemplate,
+                      checked: draftConfig.preferCustomNicheTemplate,
                       accent: "bg-white ring-[#E5E7EB]",
                     },
                   ].map((item) => (
                     <button
                       key={item.key}
                       type="button"
-                      onClick={() => onChange({ ...config, [item.key]: !item.checked })}
+                      onClick={() =>
+                        scheduleCommit(
+                          { ...draftRef.current, [item.key]: !item.checked },
+                          true
+                        )
+                      }
                       className={`flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl p-3.5 text-left ring-1 transition hover:brightness-[0.99] ${item.accent}`}
                     >
                       <div className="min-w-0">
@@ -341,8 +465,11 @@ export default function OfferSettingsDrawer({
                 <input
                   id="offer-base-demo-url"
                   type="url"
-                  value={config.baseDemoUrl}
-                  onChange={(e) => onChange({ ...config, baseDemoUrl: e.target.value })}
+                  value={draftConfig.baseDemoUrl}
+                  onChange={(e) =>
+                    scheduleCommit({ ...draftRef.current, baseDemoUrl: e.target.value })
+                  }
+                  onBlur={() => void flushCommit()}
                   placeholder="https://yourdomain.com/demo"
                   className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
@@ -368,22 +495,21 @@ export default function OfferSettingsDrawer({
                       id: "menu-qr",
                       label: "Menu QR Link",
                       badge: "Cafés & Restaurants",
-                      urlValue: config.menuQrUrl,
+                      urlKey: "menuQrUrl" as const,
+                      imageKey: "menuQrImage" as const,
+                      urlValue: draftConfig.menuQrUrl,
                       urlPlaceholder: "https://yourdomain.com/menu-qr",
-                      onUrlChange: (val: string) => onChange({ ...config, menuQrUrl: val }),
-                      imageValue: config.menuQrImage || "",
-                      onImageChange: (val: string) => onChange({ ...config, menuQrImage: val }),
+                      imageValue: draftConfig.menuQrImage || "",
                     },
                     {
                       id: "allinone-qr",
                       label: "All-in-One Smart QR Link",
                       badge: "Clothing, Retail & Other",
-                      urlValue: config.allInOneQrUrl,
+                      urlKey: "allInOneQrUrl" as const,
+                      imageKey: "allInOneQrImage" as const,
+                      urlValue: draftConfig.allInOneQrUrl,
                       urlPlaceholder: "https://yourdomain.com/smart-qr",
-                      onUrlChange: (val: string) => onChange({ ...config, allInOneQrUrl: val }),
-                      imageValue: config.allInOneQrImage || "",
-                      onImageChange: (val: string) =>
-                        onChange({ ...config, allInOneQrImage: val }),
+                      imageValue: draftConfig.allInOneQrImage || "",
                     },
                   ].map((qr) => (
                     <div
@@ -403,7 +529,13 @@ export default function OfferSettingsDrawer({
                         id={qr.id}
                         type="url"
                         value={qr.urlValue}
-                        onChange={(e) => qr.onUrlChange(e.target.value)}
+                        onChange={(e) =>
+                          scheduleCommit({
+                            ...draftRef.current,
+                            [qr.urlKey]: e.target.value,
+                          })
+                        }
+                        onBlur={() => void flushCommit()}
                         placeholder={qr.urlPlaceholder}
                         className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                       />
@@ -425,7 +557,13 @@ export default function OfferSettingsDrawer({
                           <input
                             type="text"
                             value={qr.imageValue}
-                            onChange={(e) => qr.onImageChange(e.target.value)}
+                            onChange={(e) =>
+                              scheduleCommit({
+                                ...draftRef.current,
+                                [qr.imageKey]: e.target.value,
+                              })
+                            }
+                            onBlur={() => void flushCommit()}
                             placeholder="QR image URL (or upload below)"
                             className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3 py-1.5 text-base text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                           />
@@ -443,7 +581,13 @@ export default function OfferSettingsDrawer({
                                   const reader = new FileReader();
                                   reader.onload = () => {
                                     if (typeof reader.result === "string") {
-                                      qr.onImageChange(reader.result);
+                                      scheduleCommit(
+                                        {
+                                          ...draftRef.current,
+                                          [qr.imageKey]: reader.result,
+                                        },
+                                        true
+                                      );
                                     }
                                   };
                                   reader.readAsDataURL(file);
@@ -453,7 +597,12 @@ export default function OfferSettingsDrawer({
                             {qr.imageValue && (
                               <button
                                 type="button"
-                                onClick={() => qr.onImageChange("")}
+                                onClick={() =>
+                                  scheduleCommit(
+                                    { ...draftRef.current, [qr.imageKey]: "" },
+                                    true
+                                  )
+                                }
                                 className="cursor-pointer text-[11px] font-semibold text-rose-600 hover:underline"
                               >
                                 Remove image
@@ -481,7 +630,7 @@ export default function OfferSettingsDrawer({
                   <button
                     type="button"
                     onClick={() => {
-                      onChange(DEFAULT_OFFER_CONFIG);
+                      scheduleCommit(DEFAULT_OFFER_CONFIG, true);
                       setResetDone(true);
                       setTimeout(() => setResetDone(false), 2000);
                     }}
@@ -499,7 +648,10 @@ export default function OfferSettingsDrawer({
                       <button
                         key={tab.id}
                         type="button"
-                        onClick={() => setActivePreset(tab.id)}
+                        onClick={() => {
+                          void flushCommit();
+                          setActivePreset(tab.id);
+                        }}
                         className={`cursor-pointer rounded-2xl border p-3.5 text-left transition ${
                           selected
                             ? `border-[#18191C] ${tab.bg} ring-1 ring-[#18191C]`
@@ -518,7 +670,10 @@ export default function OfferSettingsDrawer({
 
                   <button
                     type="button"
-                    onClick={() => setActivePreset("followups")}
+                    onClick={() => {
+                      void flushCommit();
+                      setActivePreset("followups");
+                    }}
                     className={`sm:col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition ${
                       activePreset === "followups"
                         ? "border-[#18191C] bg-[#FAF4E6] ring-1 ring-[#18191C]"
@@ -551,7 +706,10 @@ export default function OfferSettingsDrawer({
                         <button
                           key={niche.id}
                           type="button"
-                          onClick={() => setActiveNicheTab(niche.id)}
+                          onClick={() => {
+                            void flushCommit();
+                            setActiveNicheTab(niche.id);
+                          }}
                           className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold transition ${
                             activeNicheTab === niche.id
                               ? "bg-[#18191C] text-white"
@@ -575,17 +733,21 @@ export default function OfferSettingsDrawer({
                     <input
                       id="category-demo-url"
                       type="url"
-                      value={config.categoryDemoUrls?.[activeNicheTab] ?? ""}
-                      onChange={(e) =>
-                        onChange({
-                          ...config,
+                      value={draftConfig.categoryDemoUrls?.[activeNicheTab] ?? ""}
+                      onChange={(e) => {
+                        const base = draftRef.current;
+                        scheduleCommit({
+                          ...base,
                           categoryDemoUrls: {
-                            ...config.categoryDemoUrls,
+                            ...base.categoryDemoUrls,
                             [activeNicheTab]: e.target.value,
                           },
-                        })
+                        });
+                      }}
+                      onBlur={() => void flushCommit()}
+                      placeholder={
+                        draftConfig.baseDemoUrl || "Falls back to Base Demo URL if empty"
                       }
-                      placeholder={config.baseDemoUrl || "Falls back to Base Demo URL if empty"}
                       className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] sm:text-xs"
                     />
                   </div>
@@ -598,7 +760,10 @@ export default function OfferSettingsDrawer({
                       <button
                         key={kind.id}
                         type="button"
-                        onClick={() => setNicheMsgKind(kind.id)}
+                        onClick={() => {
+                          void flushCommit();
+                          setNicheMsgKind(kind.id);
+                        }}
                         className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[11px] font-bold transition ${
                           nicheMsgKind === kind.id
                             ? "bg-[#18191C] text-white"
@@ -621,7 +786,10 @@ export default function OfferSettingsDrawer({
                     <button
                       key={f.id}
                       type="button"
-                      onClick={() => setActiveFollowupTab(f.id)}
+                      onClick={() => {
+                        void flushCommit();
+                        setActiveFollowupTab(f.id);
+                      }}
                       className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                         activeFollowupTab === f.id
                           ? "bg-[#18191C] text-white"
@@ -638,10 +806,14 @@ export default function OfferSettingsDrawer({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#18191C]">
                     {activePreset === "custom_niche"
-                      ? nicheMsgKind === "cold"
-                        ? "Cold Message Editor"
-                        : "Category Pitch Editor"
-                      : "Template Editor"}
+                      ? `${NICHE_CATEGORIES.find((c) => c.id === activeNicheTab)?.shortLabel} · ${
+                          nicheMsgKind === "cold" ? "Cold Message" : "Pitch Message"
+                        }`
+                      : activePreset === "followups"
+                      ? activeFollowupTab === "followup_48h"
+                        ? "Follow-Up #1 (48h)"
+                        : "Follow-Up #2 (5d)"
+                      : "Preset Template Editor"}
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {["{{business_name}}", "{{city}}", "{{demo_link}}", "{{upi_id}}"].map(
@@ -662,6 +834,8 @@ export default function OfferSettingsDrawer({
                   rows={6}
                   value={currentTemplateValue}
                   onChange={(e) => handleTemplateChange(e.target.value)}
+                  onBlur={() => void flushCommit()}
+                  placeholder="Write your outreach message template..."
                   className="w-full resize-none rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] p-3.5 text-base leading-relaxed text-[#18191C] outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
               </section>
@@ -682,13 +856,16 @@ export default function OfferSettingsDrawer({
                 <input
                   id="offer-upi-id"
                   type="text"
-                  value={config.upiId}
-                  onChange={(e) => onChange({ ...config, upiId: e.target.value })}
+                  value={draftConfig.upiId}
+                  onChange={(e) =>
+                    scheduleCommit({ ...draftRef.current, upiId: e.target.value })
+                  }
+                  onBlur={() => void flushCommit()}
                   placeholder="yourname@okaxis or pay link"
                   className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-3.5 py-2.5 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-xs"
                 />
                 <p className="text-[11px] text-slate-400">
-                  Included automatically when generating WhatsApp quotes.
+                  Included automatically when generating WhatsApp quotes and {"{{upi_id}}"}.
                 </p>
               </section>
 
@@ -697,7 +874,7 @@ export default function OfferSettingsDrawer({
                   Quick Quote Service Pricing (₹)
                 </span>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {config.quoteServices.map((srv) => (
+                  {draftConfig.quoteServices.map((srv) => (
                     <div
                       key={srv.id}
                       className="flex items-center justify-between gap-3 rounded-xl border border-[#ECEEF2] bg-white px-3.5 py-2.5 shadow-2xs"
@@ -713,6 +890,7 @@ export default function OfferSettingsDrawer({
                           value={srv.price === 0 ? "" : srv.price}
                           placeholder="0"
                           onChange={(e) => handleQuotePriceChange(srv.id, e.target.value)}
+                          onBlur={() => void flushCommit()}
                           className="w-16 bg-transparent font-mono text-base font-bold tabular-nums text-[#18191C] outline-none sm:text-xs"
                         />
                       </div>
@@ -749,10 +927,6 @@ export default function OfferSettingsDrawer({
                         onChange={(e) => {
                           const digits = e.target.value.replace(/[^0-9]/g, "");
                           setDailyLimitDraft(digits);
-                          const parsed = parseInt(digits, 10);
-                          if (digits && Number.isFinite(parsed) && parsed >= 1) {
-                            onBatchSettingsChange(Math.min(200, parsed), batchSize);
-                          }
                         }}
                         onBlur={() => {
                           const parsed = parseInt(dailyLimitDraft, 10);
@@ -782,10 +956,6 @@ export default function OfferSettingsDrawer({
                         onChange={(e) => {
                           const digits = e.target.value.replace(/[^0-9]/g, "");
                           setBatchSizeDraft(digits);
-                          const parsed = parseInt(digits, 10);
-                          if (digits && Number.isFinite(parsed) && parsed >= 1) {
-                            onBatchSettingsChange(dailyLimit, Math.min(50, parsed));
-                          }
                         }}
                         onBlur={() => {
                           const parsed = parseInt(batchSizeDraft, 10);
@@ -805,14 +975,22 @@ export default function OfferSettingsDrawer({
           )}
         </div>
 
-        {/* Pinned Unobstructed Footer */}
+        {/* Pinned Unobstructed Footer (Fixed-height status text prevents layout shift) */}
         <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[#EEF0F4] bg-white px-4 py-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-7">
-          <span className="text-center text-[11px] font-medium text-slate-500 sm:text-left">
-            Changes save automatically
+          <span
+            className={`min-h-[18px] text-center text-[11px] font-semibold transition-colors sm:text-left ${
+              saveState === "saving"
+                ? "text-amber-600"
+                : saveState === "saved"
+                ? "text-emerald-600"
+                : "text-slate-500"
+            }`}
+          >
+            {saveIndicatorText}
           </span>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseCleanly}
             className="min-h-[42px] w-full cursor-pointer rounded-full bg-[#18191C] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#2A2C32] sm:min-h-0 sm:w-auto"
           >
             Done

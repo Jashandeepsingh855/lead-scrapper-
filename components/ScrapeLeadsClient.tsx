@@ -730,7 +730,15 @@ export default function ScrapeLeadsClient({
     const loc =
       activeBatch?.city ||
       (cityFilter !== "all" ? cityFilter : cityInput.trim() || "Local");
-    downloadVcf(scrapedList, loc, platform);
+    void downloadVcf(scrapedList, loc, platform).then((outcome) => {
+      if (outcome === "shared") {
+        setScrapeNotice(
+          `iPhone batch ready (${scrapedList.length} leads) — tap "Contacts" in the Share Sheet and choose "Add All ${scrapedList.length} Contacts".`
+        );
+      } else if (outcome === "downloaded") {
+        flashSync(`Exported ${scrapedList.length} contacts`);
+      }
+    });
   }
 
   async function handleDeleteBatch(batch: ScrapeBatchSummary) {

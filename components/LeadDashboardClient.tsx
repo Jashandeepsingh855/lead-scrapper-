@@ -1306,9 +1306,17 @@ export default function LeadDashboardClient({
 
   function handleTriggerDownload(platform: VcfPlatform) {
     if (leads.length === 0) return;
-    downloadVcf(leads, effectiveLocation, platform);
-    setDownloadSuccessPlatform(platform);
-    setTimeout(() => setDownloadSuccessPlatform(null), 3500);
+    void downloadVcf(leads, effectiveLocation, platform).then((outcome) => {
+      if (outcome === "cancelled") return;
+      setDownloadSuccessPlatform(platform);
+      setTimeout(() => setDownloadSuccessPlatform(null), 3500);
+      if (outcome === "shared") {
+        setScrapeToast(
+          `iPhone batch ready (${leads.length} leads) — tap "Contacts" in Share Sheet → "Add All ${leads.length} Contacts".`
+        );
+        setTimeout(() => setScrapeToast(null), 6000);
+      }
+    });
   }
 
   function handleExportActiveBatchVcf(platform: VcfPlatform) {
@@ -1317,9 +1325,17 @@ export default function LeadDashboardClient({
     if (targetLeads.length === 0) return;
     const loc =
       overviewCityFilter !== "all" ? overviewCityFilter : effectiveLocation;
-    downloadVcf(targetLeads, loc, platform);
-    setDownloadSuccessPlatform(platform);
-    setTimeout(() => setDownloadSuccessPlatform(null), 3500);
+    void downloadVcf(targetLeads, loc, platform).then((outcome) => {
+      if (outcome === "cancelled") return;
+      setDownloadSuccessPlatform(platform);
+      setTimeout(() => setDownloadSuccessPlatform(null), 3500);
+      if (outcome === "shared") {
+        setScrapeToast(
+          `iPhone batch ready (${targetLeads.length} leads) — tap "Contacts" in Share Sheet → "Add All ${targetLeads.length} Contacts".`
+        );
+        setTimeout(() => setScrapeToast(null), 6000);
+      }
+    });
   }
 
   function handleClearLeads() {

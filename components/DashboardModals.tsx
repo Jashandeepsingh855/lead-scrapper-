@@ -583,7 +583,7 @@ export function AndroidGuideModal({
         <div className="flex items-center justify-between border-b border-[#EEF0F4] pb-3">
           <div className="flex items-center gap-2">
             <Smartphone className="h-5 w-5 text-[#18191C]" />
-            <h3 className="text-sm font-bold text-[#18191C]">How to Sync on Android</h3>
+            <h3 className="text-sm font-bold text-[#18191C]">How to Import Batch Contacts (.vcf)</h3>
           </div>
           <button
             type="button"
@@ -595,11 +595,17 @@ export function AndroidGuideModal({
           </button>
         </div>
 
-        <ol className="space-y-3 text-xs text-slate-600">
+        <div className="space-y-2 rounded-2xl bg-[#FAF4E6] p-3 text-xs text-[#78350F]">
+          <p className="font-bold">On iPhone / iOS (Batch Import All Contacts):</p>
+          <p className="leading-relaxed">
+            Tap <strong>Apple .vcf</strong> to open the iOS Share Sheet, then tap <strong>Contacts</strong> (or <strong>Save to Files</strong> → Share → Contacts) and choose <strong>Add All Contacts</strong>.
+          </p>
+        </div>
+
+        <ol className="space-y-2.5 text-xs text-slate-600">
           {[
-            "Click Android / Google (.vcf) to download the sequential contact file.",
-            "On your Android phone, tap the downloaded .vcf file in Files or Notifications.",
-            "Choose Google Contacts or Device Contacts to import all leads at once.",
+            "On Mac: Click Apple .vcf to save directly and open in macOS Contacts.",
+            "On Android: Click Android .vcf and open it with Google Contacts or Device Contacts.",
             "Or visit contacts.google.com on desktop and click Import for instant sync.",
           ].map((step, i) => (
             <li key={i} className="flex items-start gap-2.5">

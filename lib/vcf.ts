@@ -194,28 +194,82 @@ export function generateAndroidVcf(
   return cards.join("\r\n") + "\r\n";
 }
 
+export type VcfDownloadResult = "downloaded" | "shared" | "cancelled";
+
+/**
+ * Detects iPhone / iPad / iPod (including iPadOS 13+ reporting Macintosh + touch points).
+ */
+export function isIosDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  return (
+    /Macintosh/i.test(ua) &&
+    typeof navigator.maxTouchPoints === "number" &&
+    navigator.maxTouchPoints > 1
+  );
+}
+
+/**
+ * Fallback HTTP attachment download via POST /api/vcf so iOS Safari downloads
+ * multi-card .vcf files instead of intercepting blob: URLs with a single-card preview.
+ */
+function submitVcfAttachmentForm(vcfContent: string, filename: string): void {
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = "/api/vcf";
+  form.style.display = "none";
+
+  const contentInput = document.createElement("input");
+  contentInput.type = "hidden";
+  contentInput.name = "content";
+  contentInput.value = vcfContent;
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "hidden";
+  nameInput.name = "filename";
+  nameInput.value = filename;
+
+  form.appendChild(contentInput);
+  form.appendChild(nameInput);
+  document.body.appendChild(form);
+  form.submit();
+  document.body.removeChild(form);
+}
+
+function triggerBlobDownload(
+  vcfContent: string,
+  filename: string,
+  mimeType: string
+): void {
+  const blob = new Blob([vcfContent], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * Unified VCF download dispatcher for Apple (Mac/iOS) or Android (Google Contacts).
+ * On iPhone/iPad, invokes the native Share Sheet with a real text/vcard File so tapping
+ * "Contacts" triggers iOS's batch "Add All X Contacts" importer instead of Safari's
+ * 1-contact inline preview bug, falling back to an attachment download if needed.
  */
-export function downloadVcf(
+export async function downloadVcf(
   leads: ScrapedLead[],
   location: string,
   platform: VcfPlatform = "apple"
-): void {
-  if (leads.length === 0) return;
+): Promise<VcfDownloadResult> {
+  if (leads.length === 0) return "cancelled";
 
   const isAndroid = platform === "android";
   const vcfContent = isAndroid
     ? generateAndroidVcf(leads, location)
     : generateMacVcf(leads, location);
-
-  // text/x-vcard is widely supported by Android download managers to prompt "Open with Contacts"
-  const mimeType = isAndroid
-    ? "text/x-vcard;charset=utf-8"
-    : "text/vcard;charset=utf-8";
-
-  const blob = new Blob([vcfContent], { type: mimeType });
-  const url = URL.createObjectURL(blob);
 
   const slug =
     location
@@ -226,28 +280,60 @@ export function downloadVcf(
 
   const filename = isAndroid
     ? `${slug}-android-google-contacts.vcf`
-    : `${slug}-apple-mac-contacts.vcf`;
+    : `${slug}-apple-contacts.vcf`;
 
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
+  // On iPhone/iPad, use Web Share API synchronously within the click gesture first
+  if (!isAndroid && isIosDevice()) {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        const file = new File([vcfContent], filename, { type: "text/vcard" });
+        const canShareFile =
+          typeof navigator.canShare === "function"
+            ? navigator.canShare({ files: [file] })
+            : true;
+        if (canShareFile) {
+          await navigator.share({
+            files: [file],
+            title: `${leads.length} Leads (${location.trim() || "Batch"})`,
+          });
+          return "shared";
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return "cancelled";
+        }
+      }
+    }
 
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+    // Fallback for iOS webviews without file share support: HTTP attachment download
+    submitVcfAttachmentForm(vcfContent, filename);
+    return "downloaded";
+  }
+
+  // Standard Mac / Desktop / Android direct Blob download
+  const mimeType = isAndroid
+    ? "text/x-vcard;charset=utf-8"
+    : "text/vcard;charset=utf-8";
+  triggerBlobDownload(vcfContent, filename, mimeType);
+  return "downloaded";
 }
 
 /**
  * Convenience export for Apple / macOS / iOS
  */
-export function downloadMacVcf(leads: ScrapedLead[], location: string): void {
-  downloadVcf(leads, location, "apple");
+export function downloadMacVcf(
+  leads: ScrapedLead[],
+  location: string
+): Promise<VcfDownloadResult> {
+  return downloadVcf(leads, location, "apple");
 }
 
 /**
  * Convenience export for Android / Google Contacts
  */
-export function downloadAndroidVcf(leads: ScrapedLead[], location: string): void {
-  downloadVcf(leads, location, "android");
+export function downloadAndroidVcf(
+  leads: ScrapedLead[],
+  location: string
+): Promise<VcfDownloadResult> {
+  return downloadVcf(leads, location, "android");
 }

@@ -134,7 +134,9 @@ export default function ScrapeLeadsClient({
   const [scrapeNotice, setScrapeNotice] = useState<string | null>(null);
 
   // Key Pool State
-  const [customKeys, setCustomKeys] = useState<string[]>([]);
+  const [customKeys, setCustomKeys] = useState<string[]>(() =>
+    isClientBooted() ? readCachedJson<string[]>("leadflow_apify_keys", []) : []
+  );
   const [keyInputText, setKeyInputText] = useState("");
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null);
   const [isValidatingKey, setIsValidatingKey] = useState(false);

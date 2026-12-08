@@ -15,15 +15,10 @@ export async function GET() {
     if (errorResponse) return errorResponse;
 
     const rawTokens: string[] = [];
-
-    const envMulti = process.env.APIFY_API_TOKENS || "";
-    for (const t of envMulti.split(/[\r\n,;]+/)) {
-      if (t.trim()) rawTokens.push(t.trim());
-    }
-
-    const single = process.env.APIFY_API_TOKEN?.trim();
-    if (single && !rawTokens.includes(single)) {
-      rawTokens.push(single);
+    const envRaw = `${process.env.APIFY_KEYS || ""},${process.env.APIFY_API_TOKENS || ""},${process.env.APIFY_API_TOKEN || ""}`;
+    for (const t of envRaw.split(/[\r\n,;]+/)) {
+      const k = t.trim();
+      if (k && !rawTokens.includes(k)) rawTokens.push(k);
     }
 
     const keyDetails = await Promise.all(

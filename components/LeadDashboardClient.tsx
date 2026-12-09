@@ -51,8 +51,7 @@ import {
 } from "@/lib/vcf";
 import {
   buildTelUrl,
-  buildWhatsAppDesktopUrl,
-  buildWhatsAppWebUrl,
+  openWhatsAppChat,
 } from "@/lib/whatsapp";
 import {
   buildLeadOutreachMessage,
@@ -665,10 +664,21 @@ export default function LeadDashboardClient({
         );
       });
 
-    if (sortByOpportunity) {
-      return [...list].sort((a, b) => b.opportunity.score - a.opportunity.score);
-    }
-    return list;
+    const ordered = sortByOpportunity
+      ? [...list].sort((a, b) => b.opportunity.score - a.opportunity.score)
+      : list;
+
+    if (overviewFilter !== "all") return ordered;
+    // Push already-messaged leads behind pending leads so the next unsent client stays on top
+    const unsent = ordered.filter(({ lead }) => {
+      const crm = getCrmForLead(lead);
+      return !(crm?.msg_sent || openedIds.has(lead.id));
+    });
+    const sent = ordered.filter(({ lead }) => {
+      const crm = getCrmForLead(lead);
+      return Boolean(crm?.msg_sent || openedIds.has(lead.id));
+    });
+    return [...unsent, ...sent];
   }, [
     leads,
     tableFilter,
@@ -783,10 +793,21 @@ export default function LeadDashboardClient({
         );
       });
 
-    if (sortByOpportunity) {
-      return [...list].sort((a, b) => b.opportunity.score - a.opportunity.score);
-    }
-    return list;
+    const ordered = sortByOpportunity
+      ? [...list].sort((a, b) => b.opportunity.score - a.opportunity.score)
+      : list;
+
+    if (overviewFilter !== "all") return ordered;
+    // Push already-messaged leads behind pending leads so the next unsent client stays on top
+    const unsent = ordered.filter(({ lead }) => {
+      const crm = getCrmForLead(lead);
+      return !(crm?.msg_sent || openedIds.has(lead.id));
+    });
+    const sent = ordered.filter(({ lead }) => {
+      const crm = getCrmForLead(lead);
+      return Boolean(crm?.msg_sent || openedIds.has(lead.id));
+    });
+    return [...unsent, ...sent];
   }, [
     leads,
     tableFilter,
@@ -980,10 +1001,6 @@ export default function LeadDashboardClient({
     });
     const resolvedOfferLabel = explicitOfferLabel || built.offerLabel;
     const msg = customMessage ?? built.message;
-    const url =
-      mode === "desktop"
-        ? buildWhatsAppDesktopUrl(lead.whatsappPhone, msg)
-        : buildWhatsAppWebUrl(lead.whatsappPhone, msg);
 
     setOpenedIds((prev) => new Set([...prev, lead.id]));
     const existing = getCrmForLead(lead);
@@ -1008,13 +1025,7 @@ export default function LeadDashboardClient({
       if (sb.ok) triggerSyncPulse();
     });
 
-    if (mode === "desktop") {
-      setTimeout(() => {
-        window.location.href = url;
-      }, 60);
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
+    openWhatsAppChat(lead.whatsappPhone || lead.phone, msg, mode);
   }
 
   function handleSendQuote(
@@ -1023,7 +1034,6 @@ export default function LeadDashboardClient({
     total: number,
     summary: string
   ) {
-    const url = buildWhatsAppWebUrl(lead.whatsappPhone, quoteMessage);
     setOpenedIds((prev) => new Set([...prev, lead.id]));
 
     const existing = getCrmForLead(lead);
@@ -1055,7 +1065,7 @@ export default function LeadDashboardClient({
     upsertSingleLeadToSupabase(record).then((sb) => {
       if (sb.ok) triggerSyncPulse();
     });
-    window.open(url, "_blank", "noopener,noreferrer");
+    openWhatsAppChat(lead.whatsappPhone || lead.phone, quoteMessage, "web");
   }
 
   function handleFocusSkip(lead: ScrapedLead) {
@@ -1108,7 +1118,10 @@ export default function LeadDashboardClient({
       if (sb.ok) triggerSyncPulse();
     });
 
-    window.open(waUrl, "_blank", "noopener,noreferrer");
+    const opened = window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      window.location.assign(waUrl);
+    }
   }
 
   function handleFocusUndo() {

@@ -26,7 +26,7 @@ import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import { formatReviewCount } from "@/lib/crm";
 import {
   buildTelUrl,
-  buildWhatsAppWebUrl,
+  buildWhatsAppUniversalUrl,
 } from "@/lib/whatsapp";
 import {
   buildLeadOutreachMessage,
@@ -809,7 +809,7 @@ export default function LeadDrawer({
             WhatsApp App
           </button>
           <a
-            href={buildWhatsAppWebUrl(lead.whatsappPhone, message)}
+            href={buildWhatsAppUniversalUrl(lead.whatsappPhone || lead.phone, message)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {

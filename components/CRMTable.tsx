@@ -22,8 +22,7 @@ import {
 import { upsertSingleLeadToSupabase } from "@/lib/supabase";
 import {
   buildTelUrl,
-  buildWhatsAppDesktopUrl,
-  buildWhatsAppWebUrl,
+  openWhatsAppChat,
   renderPitchMessage,
 } from "@/lib/whatsapp";
 
@@ -101,20 +100,10 @@ export default function CRMTable({
       msg = renderPitchMessage(pitchTemplate, lead.business_name, lead.city, scraped);
     }
     const phone = lead._whatsappPhone || lead.contact;
-    const url =
-      mode === "desktop"
-        ? buildWhatsAppDesktopUrl(phone, msg)
-        : buildWhatsAppWebUrl(phone, msg);
     if (!lead.msg_sent) {
       handleToggle(lead, "msg_sent");
     }
-    if (mode === "desktop") {
-      setTimeout(() => {
-        window.location.href = url;
-      }, 60);
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
+    openWhatsAppChat(phone, msg, mode);
   }
 
   async function handleCopyPhone(lead: CRMLead) {

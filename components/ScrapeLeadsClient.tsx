@@ -76,8 +76,7 @@ import {
 } from "@/lib/supabase";
 import {
   buildTelUrl,
-  buildWhatsAppDesktopUrl,
-  buildWhatsAppWebUrl,
+  openWhatsAppChat,
 } from "@/lib/whatsapp";
 import { buildSequentialContactName, downloadVcf } from "@/lib/vcf";
 
@@ -419,7 +418,7 @@ export default function ScrapeLeadsClient({
       return tb.localeCompare(ta);
     });
 
-    return batchRows
+    const filtered = batchRows
       .map((item, idx) => ({ ...item, serialNumber: idx + 1 }))
       .filter(({ crm, scraped, nicheCategory, serialNumber }) => {
         if (cityFilter !== "all" && crm.city.trim().toLowerCase() !== cityFilter.toLowerCase()) {
@@ -448,6 +447,12 @@ export default function ScrapeLeadsClient({
           crm.notes.toLowerCase().includes(q)
         );
       });
+
+    if (statusFilter !== "all") return filtered;
+    // Keep unsent leads at the top so newly messaged leads move behind the queue automatically
+    const unsent = filtered.filter((r) => !r.crm.msg_sent);
+    const sent = filtered.filter((r) => r.crm.msg_sent);
+    return [...unsent, ...sent];
   }, [crmLeads, activeBatch, searchFilter, cityFilter, nicheFilter, statusFilter, sortBy, nowMs]);
 
   function flashSync(text: string) {
@@ -635,11 +640,6 @@ export default function ScrapeLeadsClient({
     const resolvedLabel = explicitOfferLabel || built.offerLabel;
     const msg = customMessage ?? built.message;
 
-    const url =
-      mode === "desktop"
-        ? buildWhatsAppDesktopUrl(lead.whatsappPhone, msg)
-        : buildWhatsAppWebUrl(lead.whatsappPhone, msg);
-
     if (existing) {
       const now = new Date().toISOString();
       const updatedNotes = upsertNoteTag(existing.notes || buildLeadNotes(lead), "Offer", resolvedLabel);
@@ -658,13 +658,7 @@ export default function ScrapeLeadsClient({
       upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Synced outreach"));
     }
 
-    if (mode === "desktop") {
-      setTimeout(() => {
-        window.location.href = url;
-      }, 60);
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
+    openWhatsAppChat(lead.whatsappPhone || lead.phone, msg, mode);
   }
 
   function handleSendQuote(
@@ -674,7 +668,6 @@ export default function ScrapeLeadsClient({
     summary: string
   ) {
     const existing = crmLeads.find((c) => c.id === lead.id);
-    const url = buildWhatsAppWebUrl(lead.whatsappPhone, quoteMessage);
     if (existing) {
       const now = new Date().toISOString();
       const updatedNotes = upsertNoteTag(
@@ -694,7 +687,7 @@ export default function ScrapeLeadsClient({
       updateLocalLead(existing.id, updated);
       upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Synced quote"));
     }
-    window.open(url, "_blank", "noopener,noreferrer");
+    openWhatsAppChat(lead.whatsappPhone || lead.phone, quoteMessage, "web");
   }
 
   async function handleAddSingleKey() {

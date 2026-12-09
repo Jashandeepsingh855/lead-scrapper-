@@ -85,30 +85,39 @@ export function buildTelUrl(phone: string, whatsappPhone?: string): string {
   return `tel:${hasPlus || digits.length > 10 ? `+${digits}` : digits}`;
 }
 
+function normalizeWhatsAppDigits(phone: string): string {
+  return inspectIndianPhone(phone).waDigits || phone.replace(/\D/g, "");
+}
+
 /**
- * Builds the native macOS WhatsApp Desktop protocol URL:
- * whatsapp://send?phone={phone}&text={encodedMessage}
+ * Builds the universal WhatsApp deep link (works on iPhone, Android, Mac, and Desktop):
+ * https://wa.me/{phone}?text={encodedMessage}
  */
 export function buildWhatsAppDesktopUrl(
   whatsappPhone: string,
   message: string
 ): string {
-  const cleanPhone = whatsappPhone.replace(/\D/g, "");
-  const encodedMessage = encodeURIComponent(message);
-  return `whatsapp://send?phone=${cleanPhone}&text=${encodedMessage}`;
+  return buildWhatsAppUniversalUrl(whatsappPhone, message);
 }
 
 /**
- * Builds universal WhatsApp Web link:
- * https://web.whatsapp.com/send?phone={phone}&text={encodedMessage}
+ * Builds WhatsApp Web link on desktop or universal wa.me on mobile:
  */
 export function buildWhatsAppWebUrl(
   whatsappPhone: string,
   message: string
 ): string {
-  const cleanPhone = whatsappPhone.replace(/\D/g, "");
+  const isMobile =
+    typeof navigator !== "undefined" &&
+    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+  if (isMobile) {
+    return buildWhatsAppUniversalUrl(whatsappPhone, message);
+  }
+  const cleanPhone = normalizeWhatsAppDigits(whatsappPhone);
   const encodedMessage = encodeURIComponent(message);
-  return `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMessage}`;
+  return cleanPhone
+    ? `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedMessage}`
+    : `https://wa.me/?text=${encodedMessage}`;
 }
 
 /**
@@ -119,9 +128,29 @@ export function buildWhatsAppUniversalUrl(
   whatsappPhone: string,
   message: string
 ): string {
-  const cleanPhone = whatsappPhone.replace(/\D/g, "");
+  const cleanPhone = normalizeWhatsAppDigits(whatsappPhone);
   const encodedMessage = encodeURIComponent(message);
-  return `https://wa.me/${cleanPhone}?text=${encodedMessage}`;
+  return cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodedMessage}`
+    : `https://wa.me/?text=${encodedMessage}`;
+}
+
+/**
+ * Synchronously opens WhatsApp from a user click so iOS Safari / popup blockers never block it.
+ */
+export function openWhatsAppChat(
+  whatsappPhone: string,
+  message: string,
+  mode: "desktop" | "web" = "desktop"
+): void {
+  const url =
+    mode === "web"
+      ? buildWhatsAppWebUrl(whatsappPhone, message)
+      : buildWhatsAppUniversalUrl(whatsappPhone, message);
+  const opened = window.open(url, "_blank", "noopener,noreferrer");
+  if (!opened) {
+    window.location.assign(url);
+  }
 }
 
 export interface IndianPhoneInfo {

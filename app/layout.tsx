@@ -18,6 +18,11 @@ export const metadata: Metadata = {
   title: "LeadFlow | Local Lead Generation & Outreach Dashboard",
   description:
     "Local business lead scraper and WhatsApp outreach dashboard with Apify multi-key rotation, dual VCF contact export, and live Supabase sync.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "LeadFlow",
+  },
 };
 
 export const viewport: Viewport = {

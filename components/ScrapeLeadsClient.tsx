@@ -658,7 +658,12 @@ export default function ScrapeLeadsClient({
       upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Synced outreach"));
     }
 
-    openWhatsAppChat(lead.whatsappPhone || lead.phone, msg, mode);
+    openWhatsAppChat(
+      lead.whatsappPhone || lead.phone,
+      msg,
+      mode,
+      offerConfig.whatsappApp || "business"
+    );
   }
 
   function handleSendQuote(
@@ -687,7 +692,12 @@ export default function ScrapeLeadsClient({
       updateLocalLead(existing.id, updated);
       upsertSingleLeadToSupabase(updated).then((r) => r.ok && flashSync("Synced quote"));
     }
-    openWhatsAppChat(lead.whatsappPhone || lead.phone, quoteMessage, "web");
+    openWhatsAppChat(
+      lead.whatsappPhone || lead.phone,
+      quoteMessage,
+      "web",
+      offerConfig.whatsappApp || "business"
+    );
   }
 
   async function handleAddSingleKey() {

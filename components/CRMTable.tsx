@@ -103,7 +103,7 @@ export default function CRMTable({
     if (!lead.msg_sent) {
       handleToggle(lead, "msg_sent");
     }
-    openWhatsAppChat(phone, msg, mode);
+    openWhatsAppChat(phone, msg, mode, offerConfig?.whatsappApp || "business");
   }
 
   async function handleCopyPhone(lead: CRMLead) {

@@ -30,7 +30,7 @@ import {
 } from "@/lib/offers";
 import {
   buildTelUrl,
-  buildWhatsAppUniversalUrl,
+  buildWhatsAppDesktopUrl,
   inspectIndianPhone,
 } from "@/lib/whatsapp";
 
@@ -120,7 +120,11 @@ export default function FocusOutreachCard({
     [lead]
   );
   const waUrl = lead
-    ? buildWhatsAppUniversalUrl(phoneInfo.waDigits || lead.whatsappPhone || lead.phone, activePitch)
+    ? buildWhatsAppDesktopUrl(
+        phoneInfo.waDigits || lead.whatsappPhone || lead.phone,
+        activePitch,
+        offerConfig.whatsappApp || "business"
+      )
     : "";
   const telUrl = lead ? buildTelUrl(lead.phone, lead.whatsappPhone) : "tel:";
   const formattedReviews = lead ? formatReviewCount(lead.reviewsCount) : null;

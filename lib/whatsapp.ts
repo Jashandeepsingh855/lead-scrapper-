@@ -90,28 +90,67 @@ function normalizeWhatsAppDigits(phone: string): string {
 }
 
 /**
- * Builds the universal WhatsApp deep link (works on iPhone, Android, Mac, and Desktop):
- * https://wa.me/{phone}?text={encodedMessage}
+ * Builds WhatsApp Business URL for mobile devices:
+ * - iOS: whatsapp-smb://send?phone={phone}&text={encodedMessage}
+ * - Android: intent://send?...package=com.whatsapp.w4b...
+ * - Desktop / fallback: https://wa.me/{phone}?text={encodedMessage}
  */
-export function buildWhatsAppDesktopUrl(
+export function buildWhatsAppBusinessUrl(
   whatsappPhone: string,
   message: string
 ): string {
+  const cleanPhone = normalizeWhatsAppDigits(whatsappPhone);
+  const encodedMessage = encodeURIComponent(message);
+  if (typeof navigator !== "undefined") {
+    const ua = navigator.userAgent || "";
+    const isIos =
+      /iPhone|iPad|iPod/i.test(ua) ||
+      (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    if (isIos) {
+      return cleanPhone
+        ? `whatsapp-smb://send?phone=${cleanPhone}&text=${encodedMessage}`
+        : `whatsapp-smb://send?text=${encodedMessage}`;
+    }
+    if (/Android/i.test(ua)) {
+      const query = cleanPhone
+        ? `phone=${cleanPhone}&text=${encodedMessage}`
+        : `text=${encodedMessage}`;
+      const fallback = encodeURIComponent(buildWhatsAppUniversalUrl(whatsappPhone, message));
+      return `intent://send?${query}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${fallback};end`;
+    }
+  }
   return buildWhatsAppUniversalUrl(whatsappPhone, message);
 }
 
 /**
- * Builds WhatsApp Web link on desktop or universal wa.me on mobile:
+ * Builds the preferred WhatsApp URL (opens WhatsApp Business on mobile by default,
+ * or universal wa.me on desktop / when standard WhatsApp is selected).
+ */
+export function buildWhatsAppDesktopUrl(
+  whatsappPhone: string,
+  message: string,
+  whatsappApp: "business" | "standard" = "business"
+): string {
+  if (whatsappApp === "business") {
+    return buildWhatsAppBusinessUrl(whatsappPhone, message);
+  }
+  return buildWhatsAppUniversalUrl(whatsappPhone, message);
+}
+
+/**
+ * Builds WhatsApp Web link on desktop or preferred app/universal link on mobile:
  */
 export function buildWhatsAppWebUrl(
   whatsappPhone: string,
-  message: string
+  message: string,
+  whatsappApp: "business" | "standard" = "business"
 ): string {
   const isMobile =
     typeof navigator !== "undefined" &&
-    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+    (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "") ||
+      (/Macintosh/i.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1));
   if (isMobile) {
-    return buildWhatsAppUniversalUrl(whatsappPhone, message);
+    return buildWhatsAppDesktopUrl(whatsappPhone, message, whatsappApp);
   }
   const cleanPhone = normalizeWhatsAppDigits(whatsappPhone);
   const encodedMessage = encodeURIComponent(message);
@@ -121,7 +160,7 @@ export function buildWhatsAppWebUrl(
 }
 
 /**
- * Builds universal wa.me deep link (works seamlessly on mobile Android & iOS browsers):
+ * Builds universal wa.me deep link:
  * https://wa.me/{phone}?text={encodedMessage}
  */
 export function buildWhatsAppUniversalUrl(
@@ -135,22 +174,44 @@ export function buildWhatsAppUniversalUrl(
     : `https://wa.me/?text=${encodedMessage}`;
 }
 
+export function openWhatsAppUrl(url: string): void {
+  if (url.startsWith("whatsapp-smb://") || url.startsWith("intent://")) {
+    window.location.href = url;
+    return;
+  }
+
+  const isStandalone =
+    typeof window !== "undefined" &&
+    (Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone) ||
+      window.matchMedia?.("(display-mode: standalone)")?.matches);
+
+  const opened = window.open(url, "_blank", "noopener,noreferrer");
+  if (!opened && !isStandalone) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+}
+
 /**
- * Synchronously opens WhatsApp from a user click so iOS Safari / popup blockers never block it.
+ * Opens WhatsApp / WhatsApp Business safely from a click without leaving an
+ * iOS Home Screen PWA or Safari tab stuck on an external redirect/blank page.
  */
 export function openWhatsAppChat(
   whatsappPhone: string,
   message: string,
-  mode: "desktop" | "web" = "desktop"
+  mode: "desktop" | "web" = "desktop",
+  whatsappApp: "business" | "standard" = "business"
 ): void {
   const url =
     mode === "web"
-      ? buildWhatsAppWebUrl(whatsappPhone, message)
-      : buildWhatsAppUniversalUrl(whatsappPhone, message);
-  const opened = window.open(url, "_blank", "noopener,noreferrer");
-  if (!opened) {
-    window.location.assign(url);
-  }
+      ? buildWhatsAppWebUrl(whatsappPhone, message, whatsappApp)
+      : buildWhatsAppDesktopUrl(whatsappPhone, message, whatsappApp);
+  openWhatsAppUrl(url);
 }
 
 export interface IndianPhoneInfo {

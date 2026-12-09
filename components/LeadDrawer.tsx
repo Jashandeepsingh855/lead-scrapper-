@@ -26,7 +26,7 @@ import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import { formatReviewCount } from "@/lib/crm";
 import {
   buildTelUrl,
-  buildWhatsAppUniversalUrl,
+  buildWhatsAppDesktopUrl,
 } from "@/lib/whatsapp";
 import {
   buildLeadOutreachMessage,
@@ -806,10 +806,14 @@ export default function LeadDrawer({
             className="flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#18191C] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2A2C32] active:scale-[0.98]"
           >
             <Send className="h-3.5 w-3.5" />
-            WhatsApp App
+            WhatsApp ({(offerConfig.whatsappApp || "business") === "business" ? "Business" : "Standard"})
           </button>
           <a
-            href={buildWhatsAppUniversalUrl(lead.whatsappPhone || lead.phone, message)}
+            href={buildWhatsAppDesktopUrl(
+              lead.whatsappPhone || lead.phone,
+              message,
+              offerConfig.whatsappApp || "business"
+            )}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {

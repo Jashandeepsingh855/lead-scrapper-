@@ -68,11 +68,14 @@ export const DEFAULT_QUOTE_SERVICES: QuoteServiceItem[] = [
   { id: "hospitality_bundle", label: "Full Hospitality Bundle", price: 2199 },
 ];
 
+export type WhatsAppAppPreference = "business" | "standard";
+
 export interface OfferSettingsConfig {
   autoAttachMenuQr: boolean;
   autoAttachSmartQr: boolean;
   preferCustomNicheTemplate: boolean;
   activeCategoryMessageMode: "pitch" | "cold";
+  whatsappApp?: WhatsAppAppPreference;
   baseDemoUrl: string;
   menuQrUrl: string;
   allInOneQrUrl: string;
@@ -106,6 +109,7 @@ export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
   autoAttachSmartQr: true,
   preferCustomNicheTemplate: false,
   activeCategoryMessageMode: "pitch",
+  whatsappApp: "business",
   baseDemoUrl: "",
   menuQrUrl: "",
   allInOneQrUrl: "",
@@ -193,6 +197,8 @@ export function mergeOfferSettings(
         : DEFAULT_OFFER_CONFIG.preferCustomNicheTemplate,
     activeCategoryMessageMode:
       safeParsed.activeCategoryMessageMode === "cold" ? "cold" : "pitch",
+    whatsappApp:
+      safeParsed.whatsappApp === "standard" ? "standard" : "business",
     baseDemoUrl:
       typeof baseDemoOverride === "string"
         ? baseDemoOverride

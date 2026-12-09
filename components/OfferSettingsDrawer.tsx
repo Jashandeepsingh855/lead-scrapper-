@@ -468,6 +468,46 @@ export default function OfferSettingsDrawer({
               </section>
 
               <section className="space-y-2.5 rounded-2xl border border-[#ECEEF2] bg-white p-4 shadow-2xs sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#18191C]">Default WhatsApp App on Mobile</p>
+                    <p className="text-[11px] text-slate-500">
+                      Choose which app opens when tapping WhatsApp buttons on iPhone/Android
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-full bg-[#F4F5F7] p-0.5 text-[11px] font-bold">
+                    {(
+                      [
+                        { id: "business" as const, label: "WhatsApp Business" },
+                        { id: "standard" as const, label: "Standard WhatsApp" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (draftConfig.whatsappApp || "business") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            scheduleCommit(
+                              { ...draftRef.current, whatsappApp: opt.id },
+                              true
+                            )
+                          }
+                          className={`cursor-pointer rounded-full px-3 py-1 transition ${
+                            active
+                              ? "bg-[#18191C] text-white"
+                              : "text-slate-600 hover:text-[#18191C]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              <section className="space-y-2.5 rounded-2xl border border-[#ECEEF2] bg-white p-4 shadow-2xs sm:p-5">
                 <label
                   htmlFor="offer-base-demo-url"
                   className="flex items-center gap-1.5 text-xs font-bold text-[#18191C]"

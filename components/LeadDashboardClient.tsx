@@ -52,6 +52,7 @@ import {
 import {
   buildTelUrl,
   openWhatsAppChat,
+  openWhatsAppUrl,
 } from "@/lib/whatsapp";
 import {
   buildLeadOutreachMessage,
@@ -1025,7 +1026,12 @@ export default function LeadDashboardClient({
       if (sb.ok) triggerSyncPulse();
     });
 
-    openWhatsAppChat(lead.whatsappPhone || lead.phone, msg, mode);
+    openWhatsAppChat(
+      lead.whatsappPhone || lead.phone,
+      msg,
+      mode,
+      offerConfig.whatsappApp || "business"
+    );
   }
 
   function handleSendQuote(
@@ -1065,7 +1071,12 @@ export default function LeadDashboardClient({
     upsertSingleLeadToSupabase(record).then((sb) => {
       if (sb.ok) triggerSyncPulse();
     });
-    openWhatsAppChat(lead.whatsappPhone || lead.phone, quoteMessage, "web");
+    openWhatsAppChat(
+      lead.whatsappPhone || lead.phone,
+      quoteMessage,
+      "web",
+      offerConfig.whatsappApp || "business"
+    );
   }
 
   function handleFocusSkip(lead: ScrapedLead) {
@@ -1118,10 +1129,7 @@ export default function LeadDashboardClient({
       if (sb.ok) triggerSyncPulse();
     });
 
-    const opened = window.open(waUrl, "_blank", "noopener,noreferrer");
-    if (!opened) {
-      window.location.assign(waUrl);
-    }
+    openWhatsAppUrl(waUrl);
   }
 
   function handleFocusUndo() {

@@ -31,7 +31,41 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
     gsap.ticker.add(tickerCallback);
     gsap.ticker.lagSmoothing(0);
 
+    // Guard iOS Safari BFCache & Home Screen PWA wakeups from freezing or showing a blank screen
+    let hiddenAt = 0;
+    const isStandalone =
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone) ||
+      window.matchMedia?.("(display-mode: standalone)")?.matches;
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (document.visibilityState === "visible") {
+        const hasBlankBody = !document.body || document.body.innerText.trim().length === 0;
+        const backgroundMs = hiddenAt > 0 ? Date.now() - hiddenAt : 0;
+        if (hasBlankBody || (isStandalone && backgroundMs > 90_000)) {
+          window.location.reload();
+          return;
+        }
+        lenis.resize();
+        ScrollTrigger.refresh();
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       gsap.ticker.remove(tickerCallback);
       lenis.destroy();
     };

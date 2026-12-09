@@ -642,6 +642,7 @@ export async function saveAgencySettingsToSupabase(
       autoAttachSmartQr: config.autoAttachSmartQr,
       preferCustomNicheTemplate: config.preferCustomNicheTemplate,
       activeCategoryMessageMode: config.activeCategoryMessageMode,
+      whatsappApp: config.whatsappApp || "business",
       menuQrUrl: config.menuQrUrl,
       allInOneQrUrl: config.allInOneQrUrl,
       menuQrImage: config.menuQrImage || "",

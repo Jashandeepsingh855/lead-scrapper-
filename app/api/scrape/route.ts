@@ -202,6 +202,10 @@ function isFailoverError(status: number, errorText: string): boolean {
     lower.includes("insufficient-funds") ||
     lower.includes("rate-limit-exceeded") ||
     lower.includes("user-or-token-not-found") ||
+    lower.includes("actor-run-failed") ||
+    lower.includes("actor run did not succeed") ||
+    lower.includes("status: failed") ||
+    lower.includes("timed-out") ||
     lower.includes("credit") ||
     lower.includes("payment required")
   );
@@ -337,12 +341,39 @@ export async function POST(request: NextRequest) {
         // Keep raw text
       }
 
+      // When Apify reports a failed run without the underlying cause, fetch statusMessage from the run record
+      let runStatusMessage = "";
+      const runIdMatch = parsedDetail.match(/run ID:\s*([A-Za-z0-9]+)/i);
+      if (runIdMatch?.[1]) {
+        try {
+          const runRes = await fetch(
+            `https://api.apify.com/v2/actor-runs/${encodeURIComponent(
+              runIdMatch[1]
+            )}?token=${encodeURIComponent(currentToken)}`,
+            { cache: "no-store", signal: AbortSignal.timeout(4000) }
+          );
+          if (runRes.ok) {
+            const runJson = (await runRes.json()) as {
+              data?: { statusMessage?: string };
+            };
+            if (typeof runJson.data?.statusMessage === "string" && runJson.data.statusMessage.trim()) {
+              runStatusMessage = runJson.data.statusMessage.trim();
+              parsedDetail = `${parsedDetail} — ${runStatusMessage}`;
+            }
+          }
+        } catch {
+          // Best-effort diagnostic lookup only
+        }
+      }
+
       failureLogs.push(
         `Key #${i + 1} (${masked}): HTTP ${response.status} - ${parsedDetail}`
       );
 
-      // Check if error is 402, 429, or credit limit error
-      if (isFailoverError(response.status, errorText)) {
+      const combinedError = `${errorText} ${runStatusMessage}`;
+
+      // Check if error warrants automatic failover to the next key
+      if (isFailoverError(response.status, combinedError)) {
         keyRotated = true;
         // Silently catch the error, increment index, and immediately retry with next key
         if (i < tokens.length - 1) {
@@ -350,8 +381,8 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // If not a quota/rate limit error and not 404, or if all keys in the array have been tried:
-      if (!isFailoverError(response.status, errorText)) {
+      // If not a failover-eligible error or if all keys in the array have been tried:
+      if (!isFailoverError(response.status, combinedError)) {
         return NextResponse.json(
           {
             error: `Apify error on Key #${i + 1} (${masked}): ${parsedDetail}`,

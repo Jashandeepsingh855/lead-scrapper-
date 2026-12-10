@@ -138,6 +138,11 @@ export default function ScrapeLeadsClient({
   const [conflictJobId, setConflictJobId] = useState<string | null>(null);
   const [forceFresh, setForceFresh] = useState(false);
   const scrapeAbortRef = useRef<AbortController | null>(null);
+  const activeRunMetaRef = useRef<{
+    jobId?: string;
+    runId?: string;
+    activeKeyIndex?: number;
+  } | null>(null);
   const [scrapeError, setScrapeError] = useState<string | null>(null);
   const [scrapeNotice, setScrapeNotice] = useState<string | null>(null);
 
@@ -545,11 +550,12 @@ export default function ScrapeLeadsClient({
     }, 2200);
 
     try {
-      const response = await fetch("/api/scrape", {
+      const startRes = await fetch("/api/scrape", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
+          action: "start",
           searchQuery: combinedQuery,
           maxResults: resolvedMax,
           customApiTokens: customKeys.length > 0 ? customKeys : undefined,
@@ -557,13 +563,88 @@ export default function ScrapeLeadsClient({
           forceFresh,
         }),
       });
-      setScrapePhase("Retrieving & saving dataset...");
-      const data = (await response.json()) as ScrapeResponseBody;
-      if (!response.ok) {
-        if (response.status === 409 && data.jobId) {
+
+      const startRaw = await startRes.text();
+      let data = {} as ScrapeResponseBody & { done?: boolean; runStatus?: string };
+      try {
+        data = JSON.parse(startRaw) as typeof data;
+      } catch {
+        throw new Error(`Server returned invalid response (${startRes.status})`);
+      }
+
+      if (!startRes.ok) {
+        if (startRes.status === 409 && data.jobId) {
           setConflictJobId(data.jobId);
         }
-        throw new Error(data.error || `Scraper failed (${response.status})`);
+        throw new Error(data.error || `Scraper failed (${startRes.status})`);
+      }
+
+      activeRunMetaRef.current = {
+        jobId: data.jobId,
+        runId: data.runId,
+        activeKeyIndex: data.activeKeyIndex,
+      };
+
+      // Poll in short 2.5s hops so Vercel serverless functions never time out
+      let pollCount = 0;
+      const maxPolls = 96; // 96 * 2.5s = 240s
+      while (!data.done) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        if (pollCount >= maxPolls) {
+          await fetch("/api/scrape", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "cancel",
+              jobId: data.jobId,
+              runId: data.runId,
+              activeKeyIndex: data.activeKeyIndex,
+              customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+            }),
+          }).catch(() => {});
+          throw new Error("Scrape timed out after 4 minutes and remote run was aborted.");
+        }
+
+        const elapsedSec = Math.max(1, Math.round(pollCount * 2.5));
+        setScrapePhase(`Polling Apify (${elapsedSec}s)...`);
+        pollCount += 1;
+        await new Promise((r) => setTimeout(r, 2500));
+        if (controller.signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+
+        const pollRes = await fetch("/api/scrape", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            action: "poll",
+            jobId: data.jobId,
+            runId: data.runId,
+            datasetId: data.datasetId,
+            activeKeyIndex: data.activeKeyIndex ?? 0,
+            searchQuery: combinedQuery,
+            maxResults: resolvedMax,
+            customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+          }),
+        });
+
+        const pollRaw = await pollRes.text();
+        let pollData = {} as ScrapeResponseBody & { done?: boolean; runStatus?: string };
+        try {
+          pollData = JSON.parse(pollRaw) as typeof pollData;
+        } catch {
+          throw new Error(`Polling returned invalid response (${pollRes.status})`);
+        }
+        if (!pollRes.ok && pollData.done) {
+          throw new Error(pollData.error || `Scraper failed (${pollRes.status})`);
+        }
+        if (pollData.done) {
+          data = pollData;
+          setScrapePhase("Retrieving & saving dataset...");
+        }
       }
 
       const existingScraped = crmLeads.map(crmToScrapedLead);
@@ -633,6 +714,7 @@ export default function ScrapeLeadsClient({
     } finally {
       clearTimeout(phaseTimer);
       scrapeAbortRef.current = null;
+      activeRunMetaRef.current = null;
       setActiveJobId(null);
       setScrapePhase(null);
       setIsScraping(false);
@@ -643,13 +725,20 @@ export default function ScrapeLeadsClient({
     if (scrapeAbortRef.current) {
       scrapeAbortRef.current.abort();
     }
-    if (activeJobId) {
-      try {
-        await fetch(`/api/scrape?jobId=${encodeURIComponent(activeJobId)}`, {
-          method: "DELETE",
-        });
-      } catch {}
-    }
+    const meta = activeRunMetaRef.current;
+    try {
+      await fetch("/api/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "cancel",
+          jobId: meta?.jobId ?? activeJobId,
+          runId: meta?.runId,
+          activeKeyIndex: meta?.activeKeyIndex,
+          customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+        }),
+      });
+    } catch {}
   }
 
   async function handleToggleStage(lead: ScrapedLead, field: CRMCheckField) {

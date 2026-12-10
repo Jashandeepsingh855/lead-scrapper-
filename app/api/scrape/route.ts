@@ -5,6 +5,9 @@ import {
   cancelScrapeJob,
   executeTrackedScrape,
   getScrapeJobStatus,
+  pollAsyncScrape,
+  resolveCandidateEntries,
+  startAsyncScrape,
 } from "@/lib/scrape-engine";
 
 export const maxDuration = 300;
@@ -36,10 +39,6 @@ export async function DELETE(request: NextRequest) {
   }
 
   const result = await cancelScrapeJob(jobId, user.id);
-  if (!result.found) {
-    return NextResponse.json({ error: "Active job not found." }, { status: 404 });
-  }
-
   return NextResponse.json(result);
 }
 
@@ -48,14 +47,74 @@ export async function POST(request: NextRequest) {
     const { user, errorResponse } = await requireAuthenticatedUser();
     if (errorResponse || !user) return errorResponse!;
 
-    let body: Partial<ScrapeRequestBody>;
+    let body: Partial<ScrapeRequestBody> & {
+      action?: "start" | "poll" | "cancel";
+      runId?: string;
+      datasetId?: string;
+      activeKeyIndex?: number;
+    };
     try {
-      body = (await request.json()) as Partial<ScrapeRequestBody>;
+      body = (await request.json()) as typeof body;
     } catch {
       return NextResponse.json(
         { error: "Invalid JSON request body.", errorCategory: "invalid_input" },
         { status: 400 }
       );
+    }
+
+    if (body.action === "start") {
+      const result = await startAsyncScrape(body, user.id, {
+        signal: request.signal,
+      });
+      return NextResponse.json(
+        { ...result.body, done: result.done },
+        { status: result.status }
+      );
+    }
+
+    if (body.action === "poll") {
+      if (!body.jobId || !body.runId || !body.datasetId) {
+        return NextResponse.json(
+          { error: "jobId, runId, and datasetId are required for polling.", errorCategory: "invalid_input" },
+          { status: 400 }
+        );
+      }
+      const result = await pollAsyncScrape(
+        {
+          jobId: body.jobId,
+          runId: body.runId,
+          datasetId: body.datasetId,
+          activeKeyIndex: typeof body.activeKeyIndex === "number" ? body.activeKeyIndex : 0,
+          searchQuery: body.searchQuery,
+          maxResults: body.maxResults,
+          customApiTokens: body.customApiTokens,
+        },
+        user.id
+      );
+      return NextResponse.json(
+        { ...result.body, done: result.done, runStatus: result.runStatus },
+        { status: result.status }
+      );
+    }
+
+    if (body.action === "cancel") {
+      let abortedRemote = false;
+      if (body.jobId) {
+        const res = await cancelScrapeJob(body.jobId, user.id);
+        abortedRemote = res.abortedRemote;
+      }
+      if (!abortedRemote && body.runId) {
+        const entries = resolveCandidateEntries(body.customApiTokens);
+        const token = entries[typeof body.activeKeyIndex === "number" ? body.activeKeyIndex : 0]?.token;
+        if (token) {
+          const abortRes = await fetch(
+            `https://api.apify.com/v2/actor-runs/${encodeURIComponent(body.runId)}/abort?token=${encodeURIComponent(token)}`,
+            { method: "POST", cache: "no-store", signal: AbortSignal.timeout(5000) }
+          ).catch(() => null);
+          abortedRemote = Boolean(abortRes?.ok);
+        }
+      }
+      return NextResponse.json({ found: true, abortedRemote, status: "CANCELLED" });
     }
 
     const result = await executeTrackedScrape(body, user.id, {

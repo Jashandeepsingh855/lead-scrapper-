@@ -873,3 +873,536 @@ export async function executeTrackedScrape(
     }
   }
 }
+
+export async function startAsyncScrape(
+  body: Partial<ScrapeRequestBody>,
+  userId: string,
+  options?: ScrapeEngineOptions
+): Promise<{ status: number; done: boolean; body: ScrapeResponseBody }> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+
+  const searchQuery =
+    typeof body.searchQuery === "string" ? body.searchQuery.trim() : "";
+  if (!searchQuery) {
+    return {
+      status: 400,
+      done: true,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        error: "searchQuery is required.",
+        errorCategory: "invalid_input",
+      },
+    };
+  }
+
+  const parsedMax = Number(body.maxResults);
+  const maxResults = Number.isFinite(parsedMax)
+    ? Math.min(Math.max(Math.trunc(parsedMax), 1), 500)
+    : 20;
+
+  const estimatedCostUsd = estimateScrapeCostUsd(maxResults);
+  const spendingLimitUsd =
+    typeof body.maxCostUsd === "number" && Number.isFinite(body.maxCostUsd) && body.maxCostUsd > 0
+      ? body.maxCostUsd
+      : DEFAULT_SPENDING_LIMIT_USD;
+
+  if (estimatedCostUsd > spendingLimitUsd) {
+    return {
+      status: 400,
+      done: true,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        estimatedCostUsd,
+        errorCategory: "spending_limit_exceeded",
+        error: `Estimated cost ($${estimatedCostUsd.toFixed(2)}) exceeds your configured spending limit ($${spendingLimitUsd.toFixed(2)}).`,
+      },
+    };
+  }
+
+  const signature = `${userId}::${searchQuery.toLowerCase()}::${maxResults}`;
+  const jobId = typeof body.jobId === "string" && body.jobId.trim() ? body.jobId.trim() : randomUUID();
+
+  const existingSigJobId = activeJobsBySignature.get(signature);
+  if (existingSigJobId) {
+    const existingJob = activeJobsById.get(existingSigJobId);
+    const isStale =
+      !existingJob ||
+      existingJob.cancelled ||
+      Date.now() - existingJob.startedAtMs > STALE_LOCK_MS;
+    if (isStale) {
+      activeJobsBySignature.delete(signature);
+      if (existingJob) activeJobsById.delete(existingSigJobId);
+    }
+  }
+  if (activeJobsBySignature.has(signature) || activeJobsById.has(jobId)) {
+    return {
+      status: 409,
+      done: true,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        jobId: activeJobsBySignature.get(signature) ?? jobId,
+        errorCategory: "duplicate_active_job",
+        error: "An identical scrape job is already running. Please wait for it to finish or cancel it first.",
+      },
+    };
+  }
+
+  if (!body.forceFresh) {
+    const cached = completedCache.get(signature);
+    if (cached && cached.expiresAt > Date.now()) {
+      return {
+        status: 200,
+        done: true,
+        body: {
+          ...cached.response,
+          jobId,
+          reusedCachedResult: true,
+          estimatedCostUsd: 0,
+          actualUsageUsd: 0,
+          warning: "Reused recent cached scrape results (no Apify credits spent). Enable Fresh to re-crawl.",
+        },
+      };
+    }
+  }
+
+  if (!options?.skipRateLimit) {
+    const now = Date.now();
+    const recent = (userRateTimestamps.get(userId) ?? []).filter(
+      (ts) => now - ts < RATE_LIMIT_WINDOW_MS
+    );
+    if (recent.length >= RATE_LIMIT_MAX_STARTS) {
+      return {
+        status: 429,
+        done: true,
+        body: {
+          leads: [],
+          totalRaw: 0,
+          filteredOut: 0,
+          errorCategory: "rate_limited",
+          error: "Too many scrape requests in a short window. Please wait a minute before starting another crawl.",
+        },
+      };
+    }
+    recent.push(now);
+    userRateTimestamps.set(userId, recent);
+  }
+
+  const candidateEntries = resolveCandidateEntries(body.customApiTokens, options?.envTokens);
+  if (candidateEntries.length === 0) {
+    return {
+      status: 500,
+      done: true,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        errorCategory: "invalid_auth",
+        error: "No valid Apify API keys found. Add APIFY_KEYS in .env.local or add a key via Key Pool.",
+      },
+    };
+  }
+
+  const { keys: verifiedPool, deduplicatedTokens } = await verifyTokenPool(candidateEntries, {
+    fetchImpl: fetchFn,
+    forceRefresh: options?.forceVerifyRefresh,
+  });
+
+  const runnableIndices: number[] = [];
+  for (let i = 0; i < verifiedPool.length; i++) {
+    const k = verifiedPool[i];
+    if (k.duplicateOf) continue;
+    if (k.status === "exhausted" || k.status === "invalid_token") continue;
+    runnableIndices.push(i);
+  }
+
+  if (runnableIndices.length === 0) {
+    const allInvalid = verifiedPool.every((k) => k.status === "invalid_token");
+    const summaryText = verifiedPool
+      .map((k) => `${k.maskedToken}: ${k.status}${k.remainingUsd != null ? ` ($${k.remainingUsd.toFixed(2)} left)` : ""}`)
+      .join("; ");
+    return {
+      status: allInvalid ? 401 : 402,
+      done: true,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        totalKeysConfigured: deduplicatedTokens.length,
+        errorCategory: allInvalid ? "invalid_auth" : "insufficient_credits",
+        error: allInvalid
+          ? `All configured Apify tokens are invalid (${summaryText}).`
+          : `All configured Apify accounts have $0.00 remaining credits (${summaryText}).`,
+      },
+    };
+  }
+
+  const rawTokensList = candidateEntries.map((e) => e.token);
+  const location = extractLocationFromQuery(searchQuery);
+  const requestPayload: Record<string, unknown> = {
+    searchStringsArray: [searchQuery],
+    maxCrawledPlaces: maxResults,
+    maxCrawledPlacesPerSearch: maxResults,
+    language: "en",
+    skipClosedPlaces: false,
+    ...(location ? { locationQuery: location } : {}),
+  };
+
+  let keyRotated = false;
+  for (let pos = 0; pos < runnableIndices.length; pos++) {
+    const poolIndex = runnableIndices[pos];
+    const currentToken = candidateEntries[poolIndex].token;
+    const masked = maskToken(currentToken);
+
+    let startRes: Response;
+    try {
+      startRes = await fetchFn(
+        `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestPayload),
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+      if (startRes.status === 404) {
+        startRes = await fetchFn(
+          `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestPayload),
+            cache: "no-store",
+            signal: AbortSignal.timeout(15_000),
+          }
+        );
+      }
+    } catch (err) {
+      const classified = classifyApifyError({
+        isTimeout: err instanceof Error && err.name === "TimeoutError",
+        isNetworkError: true,
+      });
+      return {
+        status: classified.httpStatus,
+        done: true,
+        body: {
+          leads: [],
+          totalRaw: 0,
+          filteredOut: 0,
+          jobId,
+          errorCategory: classified.category,
+          error: redactTokens(classified.message, rawTokensList),
+        },
+      };
+    }
+
+    if (!startRes.ok) {
+      const errText = await startRes.text().catch(() => "");
+      const classified = classifyApifyError({ status: startRes.status, errorText: errText });
+      if (classified.shouldRotateToHealthyAccount && pos < runnableIndices.length - 1) {
+        keyRotated = true;
+        continue;
+      }
+      return {
+        status: classified.httpStatus,
+        done: true,
+        body: {
+          leads: [],
+          totalRaw: 0,
+          filteredOut: 0,
+          jobId,
+          activeKeyIndex: poolIndex,
+          activeKeyMasked: masked,
+          totalKeysConfigured: deduplicatedTokens.length,
+          errorCategory: classified.category,
+          error: redactTokens(`Apify error on Key #${poolIndex + 1} (${masked}): ${classified.message}`, rawTokensList),
+        },
+      };
+    }
+
+    let startJson: { data?: { id?: string; defaultDatasetId?: string } };
+    try {
+      startJson = (await startRes.json()) as typeof startJson;
+    } catch {
+      return {
+        status: 502,
+        done: true,
+        body: {
+          leads: [],
+          totalRaw: 0,
+          filteredOut: 0,
+          jobId,
+          errorCategory: "invalid_response",
+          error: "Apify returned invalid JSON when starting actor.",
+        },
+      };
+    }
+
+    const runId = startJson.data?.id;
+    const datasetId = startJson.data?.defaultDatasetId;
+    if (!runId || !datasetId) {
+      return {
+        status: 502,
+        done: true,
+        body: {
+          leads: [],
+          totalRaw: 0,
+          filteredOut: 0,
+          jobId,
+          errorCategory: "invalid_response",
+          error: "Apify did not return a run ID and dataset ID.",
+        },
+      };
+    }
+
+    activeJobsById.set(jobId, {
+      jobId,
+      userId,
+      signature,
+      runId,
+      datasetId,
+      token: currentToken,
+      status: "RUNNING",
+      phase: "polling_actor",
+      startedAt: new Date().toISOString(),
+      startedAtMs: Date.now(),
+      cancelled: false,
+    });
+    activeJobsBySignature.set(signature, jobId);
+
+    return {
+      status: 202,
+      done: false,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        jobId,
+        runId,
+        datasetId,
+        estimatedCostUsd,
+        activeKeyIndex: poolIndex,
+        activeKeyMasked: masked,
+        totalKeysConfigured: deduplicatedTokens.length,
+        keyRotated,
+        rotationMessage: keyRotated
+          ? `Auto-switched to healthy Key #${poolIndex + 1} (${masked}) after credit exhaustion.`
+          : undefined,
+      },
+    };
+  }
+
+  return {
+    status: 402,
+    done: true,
+    body: {
+      leads: [],
+      totalRaw: 0,
+      filteredOut: 0,
+      jobId,
+      errorCategory: "insufficient_credits",
+      error: "All candidate Apify accounts ran out of credits.",
+    },
+  };
+}
+
+export async function pollAsyncScrape(
+  params: {
+    jobId: string;
+    runId: string;
+    datasetId: string;
+    activeKeyIndex: number;
+    searchQuery?: string;
+    maxResults?: number;
+    customApiTokens?: string[];
+  },
+  userId: string,
+  fetchFn: FetchLike = fetch
+): Promise<{ status: number; done: boolean; runStatus?: string; body: ScrapeResponseBody }> {
+  const candidateEntries = resolveCandidateEntries(params.customApiTokens);
+  const entry = candidateEntries[params.activeKeyIndex] ?? activeJobsById.get(params.jobId);
+  const token =
+    entry && "token" in entry && typeof entry.token === "string"
+      ? entry.token
+      : null;
+
+  if (!token) {
+    return {
+      status: 401,
+      done: true,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        jobId: params.jobId,
+        errorCategory: "invalid_auth",
+        error: "Unable to resolve Apify token for this run.",
+      },
+    };
+  }
+
+  const masked = maskToken(token);
+  const rawTokensList = candidateEntries.map((e) => e.token);
+  const clearLock = () => {
+    const existing = activeJobsById.get(params.jobId);
+    if (existing) {
+      activeJobsById.delete(params.jobId);
+      if (activeJobsBySignature.get(existing.signature) === params.jobId) {
+        activeJobsBySignature.delete(existing.signature);
+      }
+    }
+  };
+
+  let runRes: Response;
+  try {
+    runRes = await fetchFn(
+      `https://api.apify.com/v2/actor-runs/${encodeURIComponent(params.runId)}?token=${encodeURIComponent(token)}`,
+      { cache: "no-store", signal: AbortSignal.timeout(8000) }
+    );
+  } catch {
+    return {
+      status: 202,
+      done: false,
+      runStatus: "RUNNING",
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        jobId: params.jobId,
+        runId: params.runId,
+        datasetId: params.datasetId,
+      },
+    };
+  }
+
+  const runJson = (await runRes.json().catch(() => ({}))) as {
+    data?: { status?: string; statusMessage?: string; usageTotalUsd?: number };
+  };
+  const runStatus = runJson.data?.status ?? "RUNNING";
+  const statusMessage = runJson.data?.statusMessage ?? "";
+  const actualUsageUsd =
+    typeof runJson.data?.usageTotalUsd === "number" ? runJson.data.usageTotalUsd : null;
+
+  if (runStatus === "RUNNING" || runStatus === "READY") {
+    return {
+      status: 202,
+      done: false,
+      runStatus,
+      body: {
+        leads: [],
+        totalRaw: 0,
+        filteredOut: 0,
+        jobId: params.jobId,
+        runId: params.runId,
+        datasetId: params.datasetId,
+        activeKeyIndex: params.activeKeyIndex,
+        activeKeyMasked: masked,
+      },
+    };
+  }
+
+  clearLock();
+
+  if (runStatus === "SUCCEEDED") {
+    const datasetRes = await fetchDatasetItems(params.datasetId, token, fetchFn);
+    if (!datasetRes.ok && datasetRes.invalidJson) {
+      return {
+        status: 502,
+        done: true,
+        runStatus,
+        body: {
+          leads: [],
+          totalRaw: 0,
+          filteredOut: 0,
+          jobId: params.jobId,
+          runId: params.runId,
+          datasetId: params.datasetId,
+          actualUsageUsd,
+          errorCategory: "invalid_response",
+          error: "Apify returned an invalid JSON dataset.",
+        },
+      };
+    }
+
+    const normalized = normalizeDatasetItems(datasetRes.items);
+    const successBody: ScrapeResponseBody = {
+      ...normalized,
+      jobId: params.jobId,
+      runId: params.runId,
+      datasetId: params.datasetId,
+      actualUsageUsd,
+      activeKeyIndex: params.activeKeyIndex,
+      activeKeyMasked: masked,
+      ...(normalized.leads.length === 0
+        ? {
+            errorCategory: "empty_results" as const,
+            warning: "Scrape succeeded with 0 leads containing valid phone numbers.",
+          }
+        : {}),
+    };
+
+    if (params.searchQuery && params.maxResults) {
+      const sig = `${userId}::${params.searchQuery.trim().toLowerCase()}::${params.maxResults}`;
+      completedCache.set(sig, {
+        response: successBody,
+        expiresAt: Date.now() + COMPLETED_CACHE_TTL_MS,
+      });
+    }
+
+    return { status: 200, done: true, runStatus, body: successBody };
+  }
+
+  // FAILED / ABORTED / TIMED-OUT -> recover partial dataset items
+  const partialFetch = await fetchDatasetItems(params.datasetId, token, fetchFn);
+  const normalized = normalizeDatasetItems(partialFetch.items);
+  const classified = classifyApifyError({
+    status: 400,
+    errorText: `Actor run did not succeed (run ID: ${params.runId}, status: ${runStatus}).`,
+    statusMessage,
+  });
+
+  if (normalized.leads.length > 0) {
+    return {
+      status: 200,
+      done: true,
+      runStatus,
+      body: {
+        ...normalized,
+        jobId: params.jobId,
+        runId: params.runId,
+        datasetId: params.datasetId,
+        partial: true,
+        actualUsageUsd,
+        activeKeyIndex: params.activeKeyIndex,
+        activeKeyMasked: masked,
+        errorCategory: classified.category,
+        warning: `Apify run ended with ${runStatus}${statusMessage ? ` (${statusMessage})` : ""}, but ${normalized.leads.length} partial leads were recovered.`,
+      },
+    };
+  }
+
+  return {
+    status: classified.httpStatus,
+    done: true,
+    runStatus,
+    body: {
+      leads: [],
+      totalRaw: 0,
+      filteredOut: 0,
+      jobId: params.jobId,
+      runId: params.runId,
+      datasetId: params.datasetId,
+      actualUsageUsd,
+      activeKeyIndex: params.activeKeyIndex,
+      activeKeyMasked: masked,
+      errorCategory: classified.category,
+      error: redactTokens(`Apify error on Key #${params.activeKeyIndex + 1} (${masked}): ${classified.message}`, rawTokensList),
+    },
+  };
+}

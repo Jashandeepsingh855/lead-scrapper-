@@ -16,6 +16,7 @@ const REQUESTED_ACTOR_ID = "compass~crawler-google-places";
 const CANONICAL_ACTOR_ID = "compass~crawler-google-places";
 const DEFAULT_SPENDING_LIMIT_USD = 2.5;
 const COMPLETED_CACHE_TTL_MS = 5 * 60_000;
+const STALE_LOCK_MS = 90_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_STARTS = 6;
 
@@ -49,6 +50,7 @@ export interface ActiveScrapeJob {
   status: "STARTING" | "RUNNING" | "CANCELLING" | "CANCELLED" | "SUCCEEDED" | "FAILED";
   phase: string;
   startedAt: string;
+  startedAtMs: number;
   cancelled: boolean;
 }
 
@@ -104,6 +106,10 @@ export async function cancelScrapeJob(
   }
   job.cancelled = true;
   job.status = "CANCELLING";
+  activeJobsById.delete(jobId);
+  if (activeJobsBySignature.get(job.signature) === jobId) {
+    activeJobsBySignature.delete(job.signature);
+  }
   let abortedRemote = false;
   if (job.runId && job.token) {
     abortedRemote = await abortRemoteRun(job.runId, job.token, fetchImpl);
@@ -332,7 +338,19 @@ export async function executeTrackedScrape(
   const signature = `${userId}::${searchQuery.toLowerCase()}::${maxResults}`;
   const jobId = typeof body.jobId === "string" && body.jobId.trim() ? body.jobId.trim() : randomUUID();
 
-  // Duplicate active job check
+  // Duplicate active job check (auto-evict stale/orphaned locks older than STALE_LOCK_MS)
+  const existingSigJobId = activeJobsBySignature.get(signature);
+  if (existingSigJobId) {
+    const existingJob = activeJobsById.get(existingSigJobId);
+    const isStale =
+      !existingJob ||
+      existingJob.cancelled ||
+      Date.now() - existingJob.startedAtMs > STALE_LOCK_MS;
+    if (isStale) {
+      activeJobsBySignature.delete(signature);
+      if (existingJob) activeJobsById.delete(existingSigJobId);
+    }
+  }
   if (activeJobsBySignature.has(signature) || activeJobsById.has(jobId)) {
     return {
       status: 409,
@@ -446,6 +464,7 @@ export async function executeTrackedScrape(
     status: "STARTING",
     phase: "initializing",
     startedAt: new Date().toISOString(),
+    startedAtMs: Date.now(),
     cancelled: false,
   };
   activeJobsById.set(jobId, job);

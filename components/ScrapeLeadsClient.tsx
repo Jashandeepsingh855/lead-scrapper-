@@ -135,6 +135,7 @@ export default function ScrapeLeadsClient({
   const [isScraping, setIsScraping] = useState(false);
   const [scrapePhase, setScrapePhase] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [conflictJobId, setConflictJobId] = useState<string | null>(null);
   const [forceFresh, setForceFresh] = useState(false);
   const scrapeAbortRef = useRef<AbortController | null>(null);
   const [scrapeError, setScrapeError] = useState<string | null>(null);
@@ -534,6 +535,7 @@ export default function ScrapeLeadsClient({
 
     setIsScraping(true);
     setActiveJobId(jobId ?? null);
+    setConflictJobId(null);
     setScrapePhase("Starting Apify actor...");
     setScrapeError(null);
     setScrapeNotice(null);
@@ -558,6 +560,9 @@ export default function ScrapeLeadsClient({
       setScrapePhase("Retrieving & saving dataset...");
       const data = (await response.json()) as ScrapeResponseBody;
       if (!response.ok) {
+        if (response.status === 409 && data.jobId) {
+          setConflictJobId(data.jobId);
+        }
         throw new Error(data.error || `Scraper failed (${response.status})`);
       }
 
@@ -1197,8 +1202,26 @@ export default function ScrapeLeadsClient({
 
           {/* Status Notices */}
           {scrapeError && (
-            <div className="rounded-2xl bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
-              {scrapeError}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+              <span>{scrapeError}</span>
+              {conflictJobId && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await fetch(`/api/scrape?jobId=${encodeURIComponent(conflictJobId)}`, {
+                        method: "DELETE",
+                      });
+                    } catch {}
+                    setConflictJobId(null);
+                    setScrapeError(null);
+                    setScrapeNotice("Cleared previous scrape lock. You can run your scrape now.");
+                  }}
+                  className="cursor-pointer rounded-full bg-rose-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-rose-800"
+                >
+                  Cancel Stuck Job &amp; Clear Lock
+                </button>
+              )}
             </div>
           )}
           {scrapeNotice && (

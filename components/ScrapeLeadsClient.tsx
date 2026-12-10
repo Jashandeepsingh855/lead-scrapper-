@@ -32,6 +32,7 @@ import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import {
   estimateScrapeCostUsd,
+  splitScrapeChunks,
   type ApifyKeySummary,
 } from "@/lib/apify";
 import {
@@ -550,102 +551,150 @@ export default function ScrapeLeadsClient({
     }, 2200);
 
     try {
-      const startRes = await fetch("/api/scrape", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          action: "start",
-          searchQuery: combinedQuery,
-          maxResults: resolvedMax,
-          customApiTokens: customKeys.length > 0 ? customKeys : undefined,
-          jobId,
-          forceFresh,
-        }),
-      });
+      const chunks = splitScrapeChunks(resolvedMax, 100);
+      const accumulatedLeads: ScrapedLead[] = [];
+      let totalActualUsageUsd = 0;
+      let hasUsage = false;
+      let reusedCached = false;
+      let lastWarning: string | undefined;
 
-      const startRaw = await startRes.text();
-      let data = {} as ScrapeResponseBody & { done?: boolean; runStatus?: string };
-      try {
-        data = JSON.parse(startRaw) as typeof data;
-      } catch {
-        throw new Error(`Server returned invalid response (${startRes.status})`);
-      }
+      for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+        const chunkMax = chunks[cIdx];
+        const chunkJobId =
+          cIdx === 0
+            ? jobId
+            : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : undefined;
+        const chunkPrefix = chunks.length > 1 ? `Chunk ${cIdx + 1}/${chunks.length} • ` : "";
+        setScrapePhase(`${chunkPrefix}Starting Apify actor...`);
 
-      if (!startRes.ok) {
-        if (startRes.status === 409 && data.jobId) {
-          setConflictJobId(data.jobId);
-        }
-        throw new Error(data.error || `Scraper failed (${startRes.status})`);
-      }
-
-      activeRunMetaRef.current = {
-        jobId: data.jobId,
-        runId: data.runId,
-        activeKeyIndex: data.activeKeyIndex,
-      };
-
-      // Poll in short 2.5s hops so Vercel serverless functions never time out
-      let pollCount = 0;
-      const maxPolls = 96; // 96 * 2.5s = 240s
-      while (!data.done) {
-        if (controller.signal.aborted) {
-          throw new DOMException("Aborted", "AbortError");
-        }
-        if (pollCount >= maxPolls) {
-          await fetch("/api/scrape", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "cancel",
-              jobId: data.jobId,
-              runId: data.runId,
-              activeKeyIndex: data.activeKeyIndex,
-              customApiTokens: customKeys.length > 0 ? customKeys : undefined,
-            }),
-          }).catch(() => {});
-          throw new Error("Scrape timed out after 4 minutes and remote run was aborted.");
-        }
-
-        const elapsedSec = Math.max(1, Math.round(pollCount * 2.5));
-        setScrapePhase(`Polling Apify (${elapsedSec}s)...`);
-        pollCount += 1;
-        await new Promise((r) => setTimeout(r, 2500));
-        if (controller.signal.aborted) {
-          throw new DOMException("Aborted", "AbortError");
-        }
-
-        const pollRes = await fetch("/api/scrape", {
+        const startRes = await fetch("/api/scrape", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
-            action: "poll",
-            jobId: data.jobId,
-            runId: data.runId,
-            datasetId: data.datasetId,
-            activeKeyIndex: data.activeKeyIndex ?? 0,
+            action: "start",
             searchQuery: combinedQuery,
-            maxResults: resolvedMax,
+            maxResults: chunkMax,
             customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+            jobId: chunkJobId,
+            forceFresh,
           }),
         });
 
-        const pollRaw = await pollRes.text();
-        let pollData = {} as ScrapeResponseBody & { done?: boolean; runStatus?: string };
+        const startRaw = await startRes.text();
+        let data = {} as ScrapeResponseBody & { done?: boolean; runStatus?: string };
         try {
-          pollData = JSON.parse(pollRaw) as typeof pollData;
+          data = JSON.parse(startRaw) as typeof data;
         } catch {
-          throw new Error(`Polling returned invalid response (${pollRes.status})`);
+          throw new Error(`Server returned invalid response (${startRes.status})`);
         }
-        if (!pollRes.ok && pollData.done) {
-          throw new Error(pollData.error || `Scraper failed (${pollRes.status})`);
+
+        if (!startRes.ok) {
+          if (startRes.status === 409 && data.jobId) {
+            setConflictJobId(data.jobId);
+          }
+          throw new Error(data.error || `Scraper failed (${startRes.status})`);
         }
-        if (pollData.done) {
-          data = pollData;
-          setScrapePhase("Retrieving & saving dataset...");
+
+        activeRunMetaRef.current = {
+          jobId: data.jobId,
+          runId: data.runId,
+          activeKeyIndex: data.activeKeyIndex,
+        };
+
+        if (data.reusedCachedResult) reusedCached = true;
+        if (data.leads?.length) accumulatedLeads.push(...data.leads);
+        if (data.warning) lastWarning = data.warning;
+
+        // Poll in fast 1.2s hops with incremental offset streaming
+        let pollCount = 0;
+        let offset = data.nextOffset ?? 0;
+        const maxPolls = 180; // 180 * 1.2s = ~216s
+        while (!data.done) {
+          if (controller.signal.aborted) {
+            throw new DOMException("Aborted", "AbortError");
+          }
+          if (pollCount >= maxPolls) {
+            await fetch("/api/scrape", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "cancel",
+                jobId: data.jobId,
+                runId: data.runId,
+                activeKeyIndex: data.activeKeyIndex,
+                customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+              }),
+            }).catch(() => {});
+            throw new Error("Scrape timed out and remote run was aborted.");
+          }
+
+          const elapsedSec = Math.max(1, Math.round(pollCount * 1.2));
+          const streamLabel = accumulatedLeads.length > 0 ? ` (${accumulatedLeads.length} found)` : "";
+          setScrapePhase(`${chunkPrefix}Polling Apify (${elapsedSec}s)${streamLabel}...`);
+          pollCount += 1;
+          await new Promise((r) => setTimeout(r, 1200));
+          if (controller.signal.aborted) {
+            throw new DOMException("Aborted", "AbortError");
+          }
+
+          const pollRes = await fetch("/api/scrape", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              action: "poll",
+              jobId: data.jobId,
+              runId: data.runId,
+              datasetId: data.datasetId,
+              activeKeyIndex: data.activeKeyIndex ?? 0,
+              offset,
+              limit: 100,
+              searchQuery: combinedQuery,
+              maxResults: chunkMax,
+              customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+            }),
+          });
+
+          const pollRaw = await pollRes.text();
+          let pollData = {} as ScrapeResponseBody & { done?: boolean; runStatus?: string };
+          try {
+            pollData = JSON.parse(pollRaw) as typeof pollData;
+          } catch {
+            throw new Error(`Polling returned invalid response (${pollRes.status})`);
+          }
+          if (!pollRes.ok && pollData.done) {
+            throw new Error(pollData.error || `Scraper failed (${pollRes.status})`);
+          }
+
+          if (typeof pollData.nextOffset === "number") {
+            offset = pollData.nextOffset;
+          }
+          if (Array.isArray(pollData.leads) && pollData.leads.length > 0) {
+            accumulatedLeads.push(...pollData.leads);
+          }
+          if (pollData.done) {
+            data = pollData;
+            if (typeof pollData.actualUsageUsd === "number") {
+              totalActualUsageUsd += pollData.actualUsageUsd;
+              hasUsage = true;
+            }
+            if (pollData.warning) lastWarning = pollData.warning;
+            setScrapePhase(`${chunkPrefix}Saving dataset...`);
+          }
         }
       }
+
+      const data: ScrapeResponseBody = {
+        leads: accumulatedLeads,
+        totalRaw: accumulatedLeads.length,
+        filteredOut: 0,
+        reusedCachedResult: reusedCached,
+        actualUsageUsd: hasUsage ? Number(totalActualUsageUsd.toFixed(4)) : null,
+        warning: lastWarning,
+      };
 
       const existingScraped = crmLeads.map(crmToScrapedLead);
       const { added, skippedCount } = deduplicateScrapedLeads(

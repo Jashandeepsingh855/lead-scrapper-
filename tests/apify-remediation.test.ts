@@ -2,13 +2,17 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   clearApifyKeyCache,
+  splitScrapeChunks,
   verifyApifyToken,
   verifyTokenPool,
 } from "../lib/apify";
 import {
+  buildActorPayload,
   cancelScrapeJob,
   executeTrackedScrape,
+  pollAsyncScrape,
   resetScrapeEngineStateForTests,
+  startAsyncScrape,
 } from "../lib/scrape-engine";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -459,4 +463,103 @@ test("12. Cancellation aborts remote Apify run", async () => {
   const jobOut = await jobPromise;
   assert.equal(aborted, true);
   assert.equal(jobOut.body.errorCategory, "cancelled");
+});
+
+test("13. Fast actor payload disables heavy extras & startAsyncScrape requests 2048MB memory", async () => {
+  const payload = buildActorPayload("Cafes in Shimla", 100);
+  assert.equal(payload.maxImages, 0);
+  assert.equal(payload.maxReviews, 0);
+  assert.equal(payload.skipClosedPlaces, true);
+  assert.equal(payload.includeWebResults, false);
+
+  let capturedRunUrl = "";
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/v2/users/me/limits")) {
+      return jsonResponse({ data: { limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: 0 } } });
+    }
+    if (url.includes("/v2/users/me")) {
+      return jsonResponse({ data: { id: "a-fast", plan: { id: "FREE" } } });
+    }
+    if (url.includes("/v2/actors/")) {
+      capturedRunUrl = url;
+      return jsonResponse({ data: { id: "run-fast", defaultDatasetId: "ds-fast" } });
+    }
+    return jsonResponse({});
+  };
+
+  const started = await startAsyncScrape(
+    { searchQuery: "Cafes in Shimla", maxResults: 100, jobId: "job-fast-1" },
+    "user-9",
+    { fetchImpl: mockFetch, envTokens: ["apify_api_fast_12345678901"] }
+  );
+  assert.equal(started.status, 202);
+  assert.equal(started.done, false);
+  assert.ok(capturedRunUrl.includes("memory=2048"));
+});
+
+test("14. Incremental offset/limit polling streams leads while RUNNING and finishes cleanly", async () => {
+  let runStatusCalls = 0;
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/v2/actor-runs/run-inc")) {
+      runStatusCalls++;
+      return jsonResponse({
+        data: {
+          status: runStatusCalls === 1 ? "RUNNING" : "SUCCEEDED",
+          usageTotalUsd: 0.03,
+        },
+      });
+    }
+    if (url.includes("/v2/datasets/ds-inc/items")) {
+      if (url.includes("offset=0")) {
+        return jsonResponse([makePlace(1), makePlace(2)]);
+      }
+      if (url.includes("offset=2")) {
+        return jsonResponse([makePlace(3)]);
+      }
+      return jsonResponse([]);
+    }
+    return jsonResponse({});
+  };
+
+  const firstPoll = await pollAsyncScrape(
+    {
+      jobId: "job-inc-1",
+      runId: "run-inc",
+      datasetId: "ds-inc",
+      activeKeyIndex: 0,
+      offset: 0,
+      limit: 100,
+      envTokens: ["apify_api_inc_123456789012"],
+    },
+    "user-10",
+    mockFetch
+  );
+  assert.equal(firstPoll.done, false);
+  assert.equal(firstPoll.body.leads.length, 2);
+  assert.equal(firstPoll.body.nextOffset, 2);
+
+  const secondPoll = await pollAsyncScrape(
+    {
+      jobId: "job-inc-1",
+      runId: "run-inc",
+      datasetId: "ds-inc",
+      activeKeyIndex: 0,
+      offset: firstPoll.body.nextOffset,
+      limit: 100,
+      envTokens: ["apify_api_inc_123456789012"],
+    },
+    "user-10",
+    mockFetch
+  );
+  assert.equal(secondPoll.done, true);
+  assert.equal(secondPoll.body.leads.length, 1);
+  assert.equal(secondPoll.body.nextOffset, 3);
+});
+
+test("15. Large lead counts split cleanly into <=100 chunks", () => {
+  assert.deepEqual(splitScrapeChunks(250, 100), [100, 100, 50]);
+  assert.deepEqual(splitScrapeChunks(100, 100), [100]);
+  assert.deepEqual(splitScrapeChunks(25, 100), [25]);
 });

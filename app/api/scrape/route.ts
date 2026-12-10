@@ -52,6 +52,8 @@ export async function POST(request: NextRequest) {
       runId?: string;
       datasetId?: string;
       activeKeyIndex?: number;
+      offset?: number;
+      limit?: number;
     };
     try {
       body = (await request.json()) as typeof body;
@@ -85,6 +87,8 @@ export async function POST(request: NextRequest) {
           runId: body.runId,
           datasetId: body.datasetId,
           activeKeyIndex: typeof body.activeKeyIndex === "number" ? body.activeKeyIndex : 0,
+          offset: typeof body.offset === "number" ? body.offset : 0,
+          limit: typeof body.limit === "number" ? body.limit : undefined,
           searchQuery: body.searchQuery,
           maxResults: body.maxResults,
           customApiTokens: body.customApiTokens,

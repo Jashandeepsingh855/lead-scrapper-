@@ -256,11 +256,14 @@ export function resolveCandidateEntries(
 async function fetchDatasetItems(
   datasetId: string,
   token: string,
-  fetchFn: FetchLike
+  fetchFn: FetchLike,
+  offset = 0,
+  limit?: number
 ): Promise<{ ok: boolean; items: unknown[]; invalidJson?: boolean }> {
   try {
+    const limitParam = typeof limit === "number" && limit > 0 ? `&limit=${limit}` : "";
     const res = await fetchFn(
-      `https://api.apify.com/v2/datasets/${encodeURIComponent(datasetId)}/items?token=${encodeURIComponent(token)}&clean=true`,
+      `https://api.apify.com/v2/datasets/${encodeURIComponent(datasetId)}/items?token=${encodeURIComponent(token)}&clean=true&offset=${Math.max(0, offset)}${limitParam}`,
       { cache: "no-store", signal: AbortSignal.timeout(15_000) }
     );
     if (!res.ok) return { ok: false, items: [] };
@@ -274,6 +277,43 @@ async function fetchDatasetItems(
   } catch {
     return { ok: false, items: [] };
   }
+}
+
+const DEFAULT_ACTOR_MEMORY_MB = 2048;
+
+export function buildActorPayload(searchQuery: string, maxResults: number): Record<string, unknown> {
+  const location = extractLocationFromQuery(searchQuery);
+  return {
+    searchStringsArray: [searchQuery],
+    maxCrawledPlaces: maxResults,
+    maxCrawledPlacesPerSearch: maxResults,
+    language: "en",
+    skipClosedPlaces: true,
+    maxImages: 0,
+    maxReviews: 0,
+    scrapeReviewerName: false,
+    scrapeReviewerId: false,
+    scrapeReviewerUrl: false,
+    scrapeReviewId: false,
+    scrapeReviewUrl: false,
+    scrapeResponseFromOwnerText: false,
+    scrapeDirectories: false,
+    includeWebResults: false,
+    ...(location ? { locationQuery: location } : {}),
+  };
+}
+
+export function splitScrapeChunks(maxResults: number, chunkSize = 100): number[] {
+  const safeMax = Math.min(Math.max(Math.trunc(maxResults) || 20, 1), 500);
+  const safeChunk = Math.max(1, Math.trunc(chunkSize));
+  const chunks: number[] = [];
+  let remaining = safeMax;
+  while (remaining > 0) {
+    const next = Math.min(remaining, safeChunk);
+    chunks.push(next);
+    remaining -= next;
+  }
+  return chunks;
 }
 
 export interface ScrapeEngineOptions {
@@ -471,15 +511,7 @@ export async function executeTrackedScrape(
   activeJobsBySignature.set(signature, jobId);
 
   const rawTokensList = candidateEntries.map((e) => e.token);
-  const location = extractLocationFromQuery(searchQuery);
-  const requestPayload: Record<string, unknown> = {
-    searchStringsArray: [searchQuery],
-    maxCrawledPlaces: maxResults,
-    maxCrawledPlacesPerSearch: maxResults,
-    language: "en",
-    skipClosedPlaces: false,
-    ...(location ? { locationQuery: location } : {}),
-  };
+  const requestPayload = buildActorPayload(searchQuery, maxResults);
 
   let keyRotated = false;
   const startDeadline = Date.now() + maxWaitMs;
@@ -511,7 +543,7 @@ export async function executeTrackedScrape(
       let startRes: Response;
       try {
         startRes = await fetchFn(
-          `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}`,
+          `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -522,7 +554,7 @@ export async function executeTrackedScrape(
         );
         if (startRes.status === 404) {
           startRes = await fetchFn(
-            `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}`,
+            `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -1043,15 +1075,7 @@ export async function startAsyncScrape(
   }
 
   const rawTokensList = candidateEntries.map((e) => e.token);
-  const location = extractLocationFromQuery(searchQuery);
-  const requestPayload: Record<string, unknown> = {
-    searchStringsArray: [searchQuery],
-    maxCrawledPlaces: maxResults,
-    maxCrawledPlacesPerSearch: maxResults,
-    language: "en",
-    skipClosedPlaces: false,
-    ...(location ? { locationQuery: location } : {}),
-  };
+  const requestPayload = buildActorPayload(searchQuery, maxResults);
 
   let keyRotated = false;
   for (let pos = 0; pos < runnableIndices.length; pos++) {
@@ -1062,7 +1086,7 @@ export async function startAsyncScrape(
     let startRes: Response;
     try {
       startRes = await fetchFn(
-        `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}`,
+        `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1073,7 +1097,7 @@ export async function startAsyncScrape(
       );
       if (startRes.status === 404) {
         startRes = await fetchFn(
-          `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}`,
+          `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1218,14 +1242,19 @@ export async function pollAsyncScrape(
     runId: string;
     datasetId: string;
     activeKeyIndex: number;
+    offset?: number;
+    limit?: number;
     searchQuery?: string;
     maxResults?: number;
     customApiTokens?: string[];
+    envTokens?: string[];
   },
   userId: string,
   fetchFn: FetchLike = fetch
 ): Promise<{ status: number; done: boolean; runStatus?: string; body: ScrapeResponseBody }> {
-  const candidateEntries = resolveCandidateEntries(params.customApiTokens);
+  const offset = typeof params.offset === "number" && params.offset >= 0 ? Math.trunc(params.offset) : 0;
+  const limit = typeof params.limit === "number" && params.limit > 0 ? Math.trunc(params.limit) : undefined;
+  const candidateEntries = resolveCandidateEntries(params.customApiTokens, params.envTokens);
   const entry = candidateEntries[params.activeKeyIndex] ?? activeJobsById.get(params.jobId);
   const token =
     entry && "token" in entry && typeof entry.token === "string"
@@ -1290,14 +1319,17 @@ export async function pollAsyncScrape(
     typeof runJson.data?.usageTotalUsd === "number" ? runJson.data.usageTotalUsd : null;
 
   if (runStatus === "RUNNING" || runStatus === "READY") {
+    const partialBatch = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
+    const normalized = partialBatch.ok
+      ? normalizeDatasetItems(partialBatch.items)
+      : { leads: [], totalRaw: 0, filteredOut: 0 };
     return {
       status: 202,
       done: false,
       runStatus,
       body: {
-        leads: [],
-        totalRaw: 0,
-        filteredOut: 0,
+        ...normalized,
+        nextOffset: offset + partialBatch.items.length,
         jobId: params.jobId,
         runId: params.runId,
         datasetId: params.datasetId,
@@ -1310,7 +1342,7 @@ export async function pollAsyncScrape(
   clearLock();
 
   if (runStatus === "SUCCEEDED") {
-    const datasetRes = await fetchDatasetItems(params.datasetId, token, fetchFn);
+    const datasetRes = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
     if (!datasetRes.ok && datasetRes.invalidJson) {
       return {
         status: 502,
@@ -1320,6 +1352,7 @@ export async function pollAsyncScrape(
           leads: [],
           totalRaw: 0,
           filteredOut: 0,
+          nextOffset: offset,
           jobId: params.jobId,
           runId: params.runId,
           datasetId: params.datasetId,
@@ -1331,15 +1364,17 @@ export async function pollAsyncScrape(
     }
 
     const normalized = normalizeDatasetItems(datasetRes.items);
+    const nextOffset = offset + datasetRes.items.length;
     const successBody: ScrapeResponseBody = {
       ...normalized,
+      nextOffset,
       jobId: params.jobId,
       runId: params.runId,
       datasetId: params.datasetId,
       actualUsageUsd,
       activeKeyIndex: params.activeKeyIndex,
       activeKeyMasked: masked,
-      ...(normalized.leads.length === 0
+      ...(normalized.leads.length === 0 && offset === 0
         ? {
             errorCategory: "empty_results" as const,
             warning: "Scrape succeeded with 0 leads containing valid phone numbers.",
@@ -1347,7 +1382,7 @@ export async function pollAsyncScrape(
         : {}),
     };
 
-    if (params.searchQuery && params.maxResults) {
+    if (params.searchQuery && params.maxResults && offset === 0) {
       const sig = `${userId}::${params.searchQuery.trim().toLowerCase()}::${params.maxResults}`;
       completedCache.set(sig, {
         response: successBody,
@@ -1358,8 +1393,8 @@ export async function pollAsyncScrape(
     return { status: 200, done: true, runStatus, body: successBody };
   }
 
-  // FAILED / ABORTED / TIMED-OUT -> recover partial dataset items
-  const partialFetch = await fetchDatasetItems(params.datasetId, token, fetchFn);
+  // FAILED / ABORTED / TIMED-OUT -> recover remaining partial dataset items
+  const partialFetch = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
   const normalized = normalizeDatasetItems(partialFetch.items);
   const classified = classifyApifyError({
     status: 400,

@@ -45,6 +45,7 @@ export interface ScrapeResponseBody {
   reusedCachedResult?: boolean;
   estimatedCostUsd?: number;
   actualUsageUsd?: number | null;
+  nextOffset?: number;
   warning?: string;
   activeKeyIndex?: number;
   activeKeyMasked?: string;

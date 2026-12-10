@@ -109,6 +109,19 @@ export function estimateScrapeCostUsd(maxResults: number): number {
   return Number((clamped * ESTIMATED_USD_PER_PLACE).toFixed(3));
 }
 
+export function splitScrapeChunks(maxResults: number, chunkSize = 100): number[] {
+  const safeMax = Math.min(Math.max(Math.trunc(maxResults) || 20, 1), 500);
+  const safeChunk = Math.max(1, Math.trunc(chunkSize));
+  const chunks: number[] = [];
+  let remaining = safeMax;
+  while (remaining > 0) {
+    const next = Math.min(remaining, safeChunk);
+    chunks.push(next);
+    remaining -= next;
+  }
+  return chunks;
+}
+
 export async function verifyApifyToken(
   rawToken: string,
   options?: {

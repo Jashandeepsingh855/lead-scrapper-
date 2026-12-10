@@ -1,82 +1,70 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/supabase/server";
+import {
+  isValidApifyKey,
+  verifyApifyToken,
+  verifyTokenPool,
+  type ApifyKeySummary,
+} from "@/lib/apify";
 
-function maskToken(token: string): string {
-  if (token.length <= 8) return "****";
-  if (token.length <= 16) {
-    return `${token.slice(0, 4)}...${token.slice(-3)}`;
+function collectEnvTokens(): Array<{ token: string; source: "env" }> {
+  const seen = new Set<string>();
+  const out: Array<{ token: string; source: "env" }> = [];
+  const envRaw = [
+    process.env.APIFY_KEYS || "",
+    process.env.APIFY_API_TOKENS || "",
+    process.env.APIFY_API_TOKEN || "",
+  ].join(",");
+
+  for (const part of envRaw.split(/[\r\n,;]+/)) {
+    const k = part.trim();
+    if (isValidApifyKey(k) && !seen.has(k)) {
+      seen.add(k);
+      out.push({ token: k, source: "env" });
+    }
   }
-  return `${token.slice(0, 12)}...${token.slice(-4)}`;
+  return out;
 }
 
-export async function GET() {
+export async function buildKeysAuditResponse(
+  customTokens: string[] = [],
+  forceRefresh = false
+): Promise<{
+  totalConfigured: number;
+  uniqueAccounts: number;
+  keys: ApifyKeySummary[];
+}> {
+  const envEntries = collectEnvTokens();
+  const seen = new Set(envEntries.map((e) => e.token));
+  const combined: Array<{ token: string; source: "env" | "custom" }> = [...envEntries];
+
+  for (const raw of customTokens) {
+    const k = typeof raw === "string" ? raw.trim() : "";
+    if (isValidApifyKey(k) && !seen.has(k)) {
+      seen.add(k);
+      combined.push({ token: k, source: "custom" });
+    }
+  }
+
+  const { keys, deduplicatedTokens } = await verifyTokenPool(combined, {
+    forceRefresh,
+  });
+
+  return {
+    totalConfigured: combined.length,
+    uniqueAccounts: deduplicatedTokens.length,
+    keys,
+  };
+}
+
+export async function GET(request: NextRequest) {
   try {
     const { errorResponse } = await requireAuthenticatedUser();
     if (errorResponse) return errorResponse;
 
-    const rawTokens: string[] = [];
-    const envRaw = `${process.env.APIFY_KEYS || ""},${process.env.APIFY_API_TOKENS || ""},${process.env.APIFY_API_TOKEN || ""}`;
-    for (const t of envRaw.split(/[\r\n,;]+/)) {
-      const k = t.trim();
-      if (k && !rawTokens.includes(k)) rawTokens.push(k);
-    }
-
-    const keyDetails = await Promise.all(
-      rawTokens.map(async (tok, index) => {
-        try {
-          const res = await fetch("https://api.apify.com/v2/users/me", {
-            headers: {
-              Authorization: `Bearer ${tok}`,
-            },
-            cache: "no-store",
-          });
-
-          if (!res.ok) {
-            return {
-              index,
-              maskedToken: maskToken(tok),
-              isValid: false,
-              status: res.status === 402 ? "exhausted" : "invalid",
-              error: `HTTP ${res.status}`,
-            };
-          }
-
-          const data = (await res.json()) as {
-            data?: {
-              username?: string;
-              email?: string;
-              plan?: {
-                id?: string;
-                maxMonthlyUsageUsd?: number;
-              };
-            };
-          };
-
-          return {
-            index,
-            maskedToken: maskToken(tok),
-            isValid: true,
-            status: "active",
-            username: data.data?.username,
-            email: data.data?.email,
-            plan: data.data?.plan?.id || "FREE",
-            maxMonthlyUsageUsd: data.data?.plan?.maxMonthlyUsageUsd ?? 5,
-          };
-        } catch {
-          return {
-            index,
-            maskedToken: maskToken(tok),
-            isValid: false,
-            status: "network_error",
-          };
-        }
-      })
-    );
-
-    return NextResponse.json({
-      totalConfigured: rawTokens.length,
-      keys: keyDetails,
-    });
+    const forceRefresh = request.nextUrl.searchParams.get("refresh") === "1";
+    const audit = await buildKeysAuditResponse([], forceRefresh);
+    return NextResponse.json(audit);
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to query keys" },
@@ -90,7 +78,19 @@ export async function POST(request: NextRequest) {
     const { errorResponse } = await requireAuthenticatedUser();
     if (errorResponse) return errorResponse;
 
-    const body = (await request.json()) as { token?: string };
+    const body = (await request.json()) as {
+      action?: string;
+      token?: string;
+      customTokens?: string[];
+      refresh?: boolean;
+    };
+
+    if (body.action === "audit") {
+      const customTokens = Array.isArray(body.customTokens) ? body.customTokens : [];
+      const audit = await buildKeysAuditResponse(customTokens, Boolean(body.refresh));
+      return NextResponse.json(audit);
+    }
+
     const token = body.token?.trim();
     if (!token) {
       return NextResponse.json(
@@ -99,45 +99,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const res = await fetch("https://api.apify.com/v2/users/me", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      cache: "no-store",
-    });
-
-    if (!res.ok) {
-      const errJson = (await res.json().catch(() => ({}))) as {
-        error?: { message?: string };
-      };
+    const summary = await verifyApifyToken(token, { forceRefresh: true });
+    if (summary.status === "invalid_token") {
       return NextResponse.json({
         valid: false,
-        status: res.status,
-        error:
-          errJson.error?.message ||
-          `Validation failed with HTTP status ${res.status}`,
+        status: 401,
+        summary,
+        error: summary.lastError || "Invalid or revoked Apify token.",
       });
     }
 
-    const json = (await res.json()) as {
-      data?: {
-        id?: string;
-        username?: string;
-        email?: string;
-        plan?: {
-          id?: string;
-          maxMonthlyUsageUsd?: number;
-        };
-      };
-    };
+    if (summary.status === "temporarily_unavailable" || summary.status === "rate_limited") {
+      return NextResponse.json({
+        valid: false,
+        status: summary.status === "rate_limited" ? 429 : 503,
+        summary,
+        error: summary.lastError || "Unable to verify Apify token right now.",
+      });
+    }
 
     return NextResponse.json({
       valid: true,
-      maskedToken: maskToken(token),
-      username: json.data?.username,
-      email: json.data?.email,
-      plan: json.data?.plan?.id || "FREE",
-      maxMonthlyUsageUsd: json.data?.plan?.maxMonthlyUsageUsd ?? 5,
+      maskedToken: summary.maskedToken,
+      username: summary.username,
+      plan: summary.plan || "FREE",
+      maxMonthlyUsageUsd: summary.monthlyLimitUsd,
+      summary,
     });
   } catch (error) {
     return NextResponse.json(

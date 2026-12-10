@@ -31,6 +31,10 @@ import {
 import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import {
+  estimateScrapeCostUsd,
+  type ApifyKeySummary,
+} from "@/lib/apify";
+import {
   buildLeadNotes,
   clearCachedLeadState,
   crmToScrapedLead,
@@ -129,6 +133,10 @@ export default function ScrapeLeadsClient({
   const [maxResultsDraft, setMaxResultsDraft] = useState<string>("20");
   const [maxClampHint, setMaxClampHint] = useState<string | null>(null);
   const [isScraping, setIsScraping] = useState(false);
+  const [scrapePhase, setScrapePhase] = useState<string | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [forceFresh, setForceFresh] = useState(false);
+  const scrapeAbortRef = useRef<AbortController | null>(null);
   const [scrapeError, setScrapeError] = useState<string | null>(null);
   const [scrapeNotice, setScrapeNotice] = useState<string | null>(null);
 
@@ -141,6 +149,8 @@ export default function ScrapeLeadsClient({
   const [isValidatingKey, setIsValidatingKey] = useState(false);
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [totalKeysConfigured, setTotalKeysConfigured] = useState<number>(1);
+  const [keySummaries, setKeySummaries] = useState<ApifyKeySummary[]>([]);
+  const [isRefreshingKeys, setIsRefreshingKeys] = useState(false);
 
   // Leads, Config & Per-Lead Overrides (0ms cache-first on client route transitions)
   const [crmLeads, setCrmLeads] = useState<CRMLead[]>(() =>
@@ -292,11 +302,23 @@ export default function ScrapeLeadsClient({
         })
       : 0;
 
-    fetch("/api/keys")
+    const initialCustomKeys = readCachedJson<string[]>("leadflow_apify_keys", []);
+    fetch("/api/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "audit",
+        customTokens: initialCustomKeys,
+        refresh: false,
+      }),
+    })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { totalConfigured?: number } | null) => {
+      .then((data: { totalConfigured?: number; keys?: ApifyKeySummary[] } | null) => {
         if (data && typeof data.totalConfigured === "number") {
           setTotalKeysConfigured(Math.max(1, data.totalConfigured));
+        }
+        if (data && Array.isArray(data.keys)) {
+          setKeySummaries(data.keys);
         }
       })
       .catch(() => {});
@@ -503,20 +525,37 @@ export default function ScrapeLeadsClient({
       return;
     }
 
+    const jobId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : undefined;
+    const controller = new AbortController();
+    scrapeAbortRef.current = controller;
+
     setIsScraping(true);
+    setActiveJobId(jobId ?? null);
+    setScrapePhase("Starting Apify actor...");
     setScrapeError(null);
     setScrapeNotice(null);
+
+    const phaseTimer = setTimeout(() => {
+      setScrapePhase("Polling actor run & collecting places...");
+    }, 2200);
 
     try {
       const response = await fetch("/api/scrape", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           searchQuery: combinedQuery,
           maxResults: resolvedMax,
           customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+          jobId,
+          forceFresh,
         }),
       });
+      setScrapePhase("Retrieving & saving dataset...");
       const data = (await response.json()) as ScrapeResponseBody;
       if (!response.ok) {
         throw new Error(data.error || `Scraper failed (${response.status})`);
@@ -565,17 +604,46 @@ export default function ScrapeLeadsClient({
         }
       }
 
+      const costSuffix =
+        typeof data.actualUsageUsd === "number"
+          ? ` • Actual Apify billed: $${data.actualUsageUsd.toFixed(4)}`
+          : data.reusedCachedResult
+            ? " • Reused recent cache ($0.00)"
+            : "";
       setScrapeNotice(
-        skippedCount > 0
-          ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates`
-          : `Added ${added.length} new leads to workspace`
+        data.warning
+          ? `${data.warning}${costSuffix}`
+          : skippedCount > 0
+            ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates${costSuffix}`
+            : `Added ${added.length} new leads to workspace${costSuffix}`
       );
       if (added.length === 0 && rawCity) setCityFilter("all");
       if (added.length === 0 && nichePreset !== "all") setNicheFilter(nichePreset);
     } catch (err) {
-      setScrapeError(err instanceof Error ? err.message : "Failed to scrape leads.");
+      if (err instanceof Error && err.name === "AbortError") {
+        setScrapeNotice("Scrape cancelled and remote actor run aborted.");
+      } else {
+        setScrapeError(err instanceof Error ? err.message : "Failed to scrape leads.");
+      }
     } finally {
+      clearTimeout(phaseTimer);
+      scrapeAbortRef.current = null;
+      setActiveJobId(null);
+      setScrapePhase(null);
       setIsScraping(false);
+    }
+  }
+
+  async function handleCancelScrape() {
+    if (scrapeAbortRef.current) {
+      scrapeAbortRef.current.abort();
+    }
+    if (activeJobId) {
+      try {
+        await fetch(`/api/scrape?jobId=${encodeURIComponent(activeJobId)}`, {
+          method: "DELETE",
+        });
+      } catch {}
     }
   }
 
@@ -1253,8 +1321,12 @@ export default function ScrapeLeadsClient({
                       placeholder="20"
                       className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold tabular-nums text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
                     />
-                    {maxClampHint && (
+                    {maxClampHint ? (
                       <p className="text-[11px] font-semibold text-[#78350F]">{maxClampHint}</p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">
+                        Est. ~${estimateScrapeCostUsd(Number(maxResultsDraft) || 20).toFixed(2)} Apify credit (actual billed may vary)
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1279,16 +1351,37 @@ export default function ScrapeLeadsClient({
                       {num}
                     </button>
                   ))}
+                  <label className="ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-[#E5E7EB]">
+                    <input
+                      type="checkbox"
+                      checked={forceFresh}
+                      onChange={(e) => setForceFresh(e.target.checked)}
+                      className="h-3 w-3 accent-[#1D1E22]"
+                    />
+                    Fresh
+                  </label>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isScraping || (!queryText.trim() && !cityInput.trim())}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#222428] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#141518] disabled:opacity-45"
-                >
-                  <Compass className={`h-3.5 w-3.5 text-[#F7D774] ${isScraping ? "animate-spin" : ""}`} />
-                  {isScraping ? "Scraping Google Maps..." : "Run Scrape & Save"}
-                </button>
+                <div className="flex items-center gap-2">
+                  {isScraping && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelScrape()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={isScraping || (!queryText.trim() && !cityInput.trim())}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#222428] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#141518] disabled:opacity-45"
+                  >
+                    <Compass className={`h-3.5 w-3.5 text-[#F7D774] ${isScraping ? "animate-spin" : ""}`} />
+                    {isScraping ? scrapePhase || "Polling actor run..." : "Run Scrape & Save"}
+                  </button>
+                </div>
               </div>
             </form>
 
@@ -1926,6 +2019,31 @@ export default function ScrapeLeadsClient({
             const next = customKeys.filter((_, i) => i !== idx);
             setCustomKeys(next);
             localStorage.setItem("leadflow_apify_keys", JSON.stringify(next));
+          }}
+          keySummaries={keySummaries}
+          isRefreshingKeys={isRefreshingKeys}
+          onRefreshKeys={() => {
+            setIsRefreshingKeys(true);
+            fetch("/api/keys", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "audit",
+                customTokens: customKeys,
+                refresh: true,
+              }),
+            })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((data: { totalConfigured?: number; keys?: ApifyKeySummary[] } | null) => {
+                if (data && typeof data.totalConfigured === "number") {
+                  setTotalKeysConfigured(Math.max(1, data.totalConfigured));
+                }
+                if (data && Array.isArray(data.keys)) {
+                  setKeySummaries(data.keys);
+                }
+              })
+              .catch(() => {})
+              .finally(() => setIsRefreshingKeys(false));
           }}
         />
       )}

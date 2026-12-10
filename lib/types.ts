@@ -1,3 +1,5 @@
+import type { ScrapeErrorCategory } from "./apify";
+
 export interface ScrapedLead {
   id: string;
   title: string;
@@ -15,6 +17,9 @@ export interface ScrapeRequestBody {
   searchQuery: string;
   maxResults: number;
   customApiTokens?: string[];
+  jobId?: string;
+  forceFresh?: boolean;
+  maxCostUsd?: number;
 }
 
 export interface KeyPoolInfo {
@@ -32,6 +37,15 @@ export interface ScrapeResponseBody {
   totalRaw: number;
   filteredOut: number;
   error?: string;
+  errorCategory?: ScrapeErrorCategory;
+  jobId?: string;
+  runId?: string;
+  datasetId?: string;
+  partial?: boolean;
+  reusedCachedResult?: boolean;
+  estimatedCostUsd?: number;
+  actualUsageUsd?: number | null;
+  warning?: string;
   activeKeyIndex?: number;
   activeKeyMasked?: string;
   totalKeysConfigured?: number;

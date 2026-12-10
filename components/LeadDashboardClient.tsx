@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead, CRMStatusFilter } from "@/lib/crm-types";
+import type { ApifyKeySummary } from "@/lib/apify";
 import {
   buildSequentialContactName,
   downloadVcf,
@@ -219,6 +220,8 @@ export default function LeadDashboardClient({
   const [keyInputText, setKeyInputText] = useState("");
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null);
   const [isValidatingKey, setIsValidatingKey] = useState(false);
+  const [keySummaries, setKeySummaries] = useState<ApifyKeySummary[]>([]);
+  const [isRefreshingKeys, setIsRefreshingKeys] = useState(false);
   const [activeKeyInfo, setActiveKeyInfo] = useState<{
     index: number;
     masked: string;
@@ -470,9 +473,18 @@ export default function LeadDashboardClient({
 
   // Fetch initial Key Pool & subscribe to Supabase Auth session
   useEffect(() => {
-    fetch("/api/keys")
+    const initialCustomKeys = readCachedJson<string[]>("leadflow_apify_keys", []);
+    fetch("/api/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "audit",
+        customTokens: initialCustomKeys,
+        refresh: false,
+      }),
+    })
       .then((res) => res.json())
-      .then((data: { totalConfigured?: number; keys?: { maskedToken: string }[] }) => {
+      .then((data: { totalConfigured?: number; keys?: ApifyKeySummary[] }) => {
         if (data && typeof data.totalConfigured === "number") {
           setActiveKeyInfo((prev) => ({
             index: 0,
@@ -481,6 +493,9 @@ export default function LeadDashboardClient({
             keyRotated: prev?.keyRotated,
             rotationMessage: prev?.rotationMessage,
           }));
+        }
+        if (data && Array.isArray(data.keys)) {
+          setKeySummaries(data.keys);
         }
       })
       .catch(() => {});
@@ -3414,6 +3429,37 @@ export default function LeadDashboardClient({
           customKeys={customKeys}
           onAddSingleKey={handleAddSingleKey}
           onRemoveCustomKey={handleRemoveCustomKey}
+          keySummaries={keySummaries}
+          isRefreshingKeys={isRefreshingKeys}
+          onRefreshKeys={() => {
+            setIsRefreshingKeys(true);
+            fetch("/api/keys", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "audit",
+                customTokens: customKeys,
+                refresh: true,
+              }),
+            })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((data: { totalConfigured?: number; keys?: ApifyKeySummary[] } | null) => {
+                if (data && typeof data.totalConfigured === "number") {
+                  setActiveKeyInfo((prev) => ({
+                    index: 0,
+                    masked: data.keys?.[0]?.maskedToken || "ENV KEY",
+                    total: Math.max(data.totalConfigured ?? 1, 1),
+                    keyRotated: prev?.keyRotated,
+                    rotationMessage: prev?.rotationMessage,
+                  }));
+                }
+                if (data && Array.isArray(data.keys)) {
+                  setKeySummaries(data.keys);
+                }
+              })
+              .catch(() => {})
+              .finally(() => setIsRefreshingKeys(false));
+          }}
         />
       )}
 

@@ -10,8 +10,10 @@ import { extractLocationFromQuery } from "./vcf";
 import {
   classifyApifyError,
   estimateScrapeCostUsd,
+  hasRealWebsite,
   isValidApifyKey,
   maskToken,
+  MIN_STARS_NUMERIC,
   redactTokens,
   splitScrapeChunks,
   verifyTokenPool,
@@ -19,7 +21,7 @@ import {
   type ScrapeErrorCategory,
 } from "./apify";
 
-export { splitScrapeChunks };
+export { hasRealWebsite, splitScrapeChunks };
 
 const REQUESTED_ACTOR_ID = "compass~crawler-google-places";
 const CANONICAL_ACTOR_ID = "compass~crawler-google-places";
@@ -183,15 +185,6 @@ export interface ScrapeLeadFilters {
   minReviews?: number;
 }
 
-const MIN_STARS_NUMERIC: Record<Exclude<ScrapeMinStars, "any">, number> = {
-  two: 2,
-  twoAndHalf: 2.5,
-  three: 3,
-  threeAndHalf: 3.5,
-  four: 4,
-  fourAndHalf: 4.5,
-};
-
 function buildScrapeSignature(
   userId: string,
   searchQuery: string,
@@ -205,40 +198,6 @@ function buildScrapeSignature(
       ? Math.trunc(filters.minReviews)
       : 0;
   return `${userId}::${searchQuery.toLowerCase()}::${maxResults}::${wf}::${ms}::${mr}`;
-}
-
-const SOCIAL_ONLY_HOSTS = [
-  "instagram.com",
-  "facebook.com",
-  "fb.com",
-  "fb.me",
-  "wa.me",
-  "whatsapp.com",
-  "linktr.ee",
-  "youtube.com",
-  "youtu.be",
-  "t.me",
-  "twitter.com",
-  "x.com",
-  "linkedin.com",
-  "g.page",
-  "maps.app.goo.gl",
-  "business.site",
-  "justdial.com",
-  "indiamart.com",
-];
-
-/** Returns true only if the URL points to a standalone website (not a social/link-in-bio page). */
-export function hasRealWebsite(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  try {
-    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    const host = new URL(normalized).hostname.toLowerCase().replace(/^www\./, "");
-    return !SOCIAL_ONLY_HOSTS.some((s) => host === s || host.endsWith(`.${s}`));
-  } catch {
-    return trimmed.length > 0;
-  }
 }
 
 export function normalizeDatasetItems(

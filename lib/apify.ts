@@ -122,6 +122,52 @@ export function splitScrapeChunks(maxResults: number, chunkSize = 100): number[]
   return chunks;
 }
 
+export const MIN_STARS_NUMERIC: Record<
+  "two" | "twoAndHalf" | "three" | "threeAndHalf" | "four" | "fourAndHalf",
+  number
+> = {
+  two: 2,
+  twoAndHalf: 2.5,
+  three: 3,
+  threeAndHalf: 3.5,
+  four: 4,
+  fourAndHalf: 4.5,
+};
+
+const SOCIAL_ONLY_HOSTS = [
+  "instagram.com",
+  "facebook.com",
+  "fb.com",
+  "fb.me",
+  "wa.me",
+  "whatsapp.com",
+  "linktr.ee",
+  "youtube.com",
+  "youtu.be",
+  "t.me",
+  "twitter.com",
+  "x.com",
+  "linkedin.com",
+  "g.page",
+  "maps.app.goo.gl",
+  "business.site",
+  "justdial.com",
+  "indiamart.com",
+];
+
+/** Returns true only if the URL points to a standalone website (not a social/link-in-bio page). */
+export function hasRealWebsite(rawUrl?: string | null): boolean {
+  const trimmed = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  if (!trimmed) return false;
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const host = new URL(normalized).hostname.toLowerCase().replace(/^www\./, "");
+    return !SOCIAL_ONLY_HOSTS.some((s) => host === s || host.endsWith(`.${s}`));
+  } catch {
+    return trimmed.length > 0;
+  }
+}
+
 export async function verifyApifyToken(
   rawToken: string,
   options?: {

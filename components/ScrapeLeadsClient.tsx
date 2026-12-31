@@ -38,6 +38,8 @@ import type {
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import {
   estimateScrapeCostUsd,
+  hasRealWebsite,
+  MIN_STARS_NUMERIC,
   splitScrapeChunks,
   type ApifyKeySummary,
 } from "@/lib/apify";
@@ -464,6 +466,25 @@ export default function ScrapeLeadsClient({
         }
         if (nicheFilter !== "all" && nicheCategory !== nicheFilter) return false;
 
+        // Live-filter displayed leads using the exact same Website / Rating / Reviews controls
+        if (websiteFilter === "withoutWebsite" && hasRealWebsite(scraped.website)) {
+          return false;
+        }
+        if (websiteFilter === "withWebsite" && !hasRealWebsite(scraped.website)) {
+          return false;
+        }
+        if (minStars !== "any") {
+          const threshold = MIN_STARS_NUMERIC[minStars];
+          if (typeof scraped.rating !== "number" || scraped.rating < threshold) {
+            return false;
+          }
+        }
+        if (minReviews > 0) {
+          if (typeof scraped.reviewsCount !== "number" || scraped.reviewsCount < minReviews) {
+            return false;
+          }
+        }
+
         if (statusFilter === "pending" && crm.msg_sent) return false;
         if (statusFilter === "msg_sent" && !crm.msg_sent) return false;
         if (statusFilter === "followup_due" && !isFollowUpDue(crm, nowMs)) return false;
@@ -491,7 +512,19 @@ export default function ScrapeLeadsClient({
     const unsent = filtered.filter((r) => !r.crm.msg_sent);
     const sent = filtered.filter((r) => r.crm.msg_sent);
     return [...unsent, ...sent];
-  }, [crmLeads, activeBatch, searchFilter, cityFilter, nicheFilter, statusFilter, sortBy, nowMs]);
+  }, [
+    crmLeads,
+    activeBatch,
+    searchFilter,
+    cityFilter,
+    nicheFilter,
+    statusFilter,
+    websiteFilter,
+    minStars,
+    minReviews,
+    sortBy,
+    nowMs,
+  ]);
 
   function flashSync(text: string) {
     setSyncBadgeText(text);
@@ -1518,11 +1551,14 @@ export default function ScrapeLeadsClient({
 
                 {/* Quality Filters (Website + Rating + Reviews) */}
                 <div className="space-y-2 border-t border-[#ECEEF2] pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-medium text-slate-400">
-                    <span>Applies to new scrapes only</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-medium text-slate-500">
+                    <span>
+                      Filters new scrapes &amp; leads below live ·{" "}
+                      <strong className="font-bold text-[#1D1E22]">{visibleLeads.length} matching</strong>
+                    </span>
                     {minReviews > 0 && (
                       <span className="text-[#78350F]">
-                        Over-fetches 2× to fill review count filter
+                        Over-fetches 2× to fill review count
                       </span>
                     )}
                   </div>

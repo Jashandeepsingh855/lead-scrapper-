@@ -80,9 +80,31 @@ export function scrapedToCRM(
   };
 }
 
+/** Fallback parser for older cached/Supabase records that stored rating inside notes */
+function parseRatingFromNotes(notes?: string | null): number | undefined {
+  if (!notes) return undefined;
+  const match = notes.match(/★\s*([\d.]+)/);
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/** Fallback parser for older cached/Supabase records that stored website inside notes */
+function parseWebsiteFromNotes(notes?: string | null): string | undefined {
+  if (!notes) return undefined;
+  const match = notes.match(/Web:\s*(\S+)/i);
+  if (!match) return undefined;
+  return match[1].replace(/[·,]+$/, "").trim() || undefined;
+}
+
 /** Convert a stored Supabase CRMLead back to ScrapedLead for shared drawers & outreach helpers */
 export function crmToScrapedLead(crm: CRMLead): ScrapedLead {
   const digits = (crm._whatsappPhone || crm.contact || "").replace(/\D/g, "");
+  const rawRating =
+    typeof crm._rating === "number" && Number.isFinite(crm._rating)
+      ? crm._rating
+      : parseRatingFromNotes(crm.notes);
+  const rawWebsite = crm._website?.trim() || parseWebsiteFromNotes(crm.notes);
   const rawReviews =
     typeof crm._reviewsCount === "number" && Number.isFinite(crm._reviewsCount)
       ? Math.trunc(crm._reviewsCount)
@@ -94,9 +116,9 @@ export function crmToScrapedLead(crm: CRMLead): ScrapedLead {
     whatsappPhone: digits || crm.contact || "",
     address: crm._address,
     category: crm._category || crm.niche,
-    rating: crm._rating,
+    rating: rawRating,
     reviewsCount: typeof rawReviews === "number" && rawReviews >= 0 ? rawReviews : undefined,
-    website: crm._website,
+    website: rawWebsite,
     googleMapsUrl: crm._googleMapsUrl,
   };
 }

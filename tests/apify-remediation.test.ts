@@ -10,6 +10,7 @@ import {
   buildActorPayload,
   cancelScrapeJob,
   executeTrackedScrape,
+  hasRealWebsite,
   normalizeDatasetItems,
   pollAsyncScrape,
   resetScrapeEngineStateForTests,
@@ -565,7 +566,7 @@ test("15. Large lead counts split cleanly into <=100 chunks", () => {
   assert.deepEqual(splitScrapeChunks(25, 100), [25]);
 });
 
-test("16. Website, min rating, and min review filters work in payload and normalization", () => {
+test("16. Website, min rating, min review filters, social-link detection, and 2x over-fetch", () => {
   const payload = buildActorPayload("Cafes in Jaipur", 50, {
     websiteFilter: "withoutWebsite",
     minStars: "four",
@@ -573,6 +574,8 @@ test("16. Website, min rating, and min review filters work in payload and normal
   });
   assert.equal(payload.website, "withoutWebsite");
   assert.equal(payload.placeMinimumStars, "four");
+  assert.equal(payload.maxCrawledPlaces, 100);
+  assert.equal(payload.maxCrawledPlacesPerSearch, 100);
 
   const defaultPayload = buildActorPayload("Cafes in Jaipur", 50, {
     websiteFilter: "allPlaces",
@@ -580,6 +583,11 @@ test("16. Website, min rating, and min review filters work in payload and normal
   });
   assert.equal("website" in defaultPayload, false);
   assert.equal("placeMinimumStars" in defaultPayload, false);
+  assert.equal(defaultPayload.maxCrawledPlaces, 50);
+
+  assert.equal(hasRealWebsite("https://instagram.com/mycafe"), false);
+  assert.equal(hasRealWebsite("https://wa.me/919876543210"), false);
+  assert.equal(hasRealWebsite("https://www.mycafe.in"), true);
 
   const normalized = normalizeDatasetItems(
     [
@@ -587,9 +595,13 @@ test("16. Website, min rating, and min review filters work in payload and normal
       { ...makePlace(2), website: "", totalScore: 3.5, reviewsCount: 50 },
       { ...makePlace(3), website: "", totalScore: 4.6, reviewsCount: 8 },
       { ...makePlace(4), website: "", totalScore: 4.7, reviewsCount: 35 },
+      { ...makePlace(5), website: "https://instagram.com/cafe5", totalScore: 4.9, reviewsCount: 40 },
     ],
     { websiteFilter: "withoutWebsite", minStars: "four", minReviews: 20 }
   );
-  assert.equal(normalized.leads.length, 1);
+  assert.equal(normalized.leads.length, 2);
   assert.equal(normalized.leads[0].title, "Cafe 4");
+  assert.equal(normalized.leads[1].title, "Cafe 5");
+  assert.equal(normalized.totalRaw, 5);
+  assert.equal(normalized.filteredOut, 3);
 });

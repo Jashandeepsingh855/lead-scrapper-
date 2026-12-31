@@ -562,6 +562,8 @@ export default function ScrapeLeadsClient({
     try {
       const chunks = splitScrapeChunks(resolvedMax, 100);
       const accumulatedLeads: ScrapedLead[] = [];
+      let totalRawCount = 0;
+      let totalFilteredOut = 0;
       let totalActualUsageUsd = 0;
       let hasUsage = false;
       let reusedCached = false;
@@ -617,6 +619,8 @@ export default function ScrapeLeadsClient({
         };
 
         if (data.reusedCachedResult) reusedCached = true;
+        if (typeof data.totalRaw === "number") totalRawCount += data.totalRaw;
+        if (typeof data.filteredOut === "number") totalFilteredOut += data.filteredOut;
         if (data.leads?.length) accumulatedLeads.push(...data.leads);
         if (data.warning) lastWarning = data.warning;
 
@@ -687,6 +691,8 @@ export default function ScrapeLeadsClient({
           if (typeof pollData.nextOffset === "number") {
             offset = pollData.nextOffset;
           }
+          if (typeof pollData.totalRaw === "number") totalRawCount += pollData.totalRaw;
+          if (typeof pollData.filteredOut === "number") totalFilteredOut += pollData.filteredOut;
           if (Array.isArray(pollData.leads) && pollData.leads.length > 0) {
             accumulatedLeads.push(...pollData.leads);
           }
@@ -702,10 +708,11 @@ export default function ScrapeLeadsClient({
         }
       }
 
+      const cappedLeads = accumulatedLeads.slice(0, resolvedMax);
       const data: ScrapeResponseBody = {
-        leads: accumulatedLeads,
-        totalRaw: accumulatedLeads.length,
-        filteredOut: 0,
+        leads: cappedLeads,
+        totalRaw: totalRawCount || accumulatedLeads.length,
+        filteredOut: totalFilteredOut,
         reusedCachedResult: reusedCached,
         actualUsageUsd: hasUsage ? Number(totalActualUsageUsd.toFixed(4)) : null,
         warning: lastWarning,
@@ -754,6 +761,8 @@ export default function ScrapeLeadsClient({
         }
       }
 
+      const filteredSuffix =
+        data.filteredOut > 0 ? ` • Filtered out ${data.filteredOut}` : "";
       const costSuffix =
         typeof data.actualUsageUsd === "number"
           ? ` • Actual Apify billed: $${data.actualUsageUsd.toFixed(4)}`
@@ -762,10 +771,10 @@ export default function ScrapeLeadsClient({
             : "";
       setScrapeNotice(
         data.warning
-          ? `${data.warning}${costSuffix}`
+          ? `${data.warning}${filteredSuffix}${costSuffix}`
           : skippedCount > 0
-            ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates${costSuffix}`
-            : `Added ${added.length} new leads to workspace${costSuffix}`
+            ? `Added ${added.length} new leads${filteredSuffix} • Skipped ${skippedCount} duplicates${costSuffix}`
+            : `Added ${added.length} new leads to workspace${filteredSuffix}${costSuffix}`
       );
       if (added.length === 0 && rawCity) setCityFilter("all");
       if (added.length === 0 && nichePreset !== "all") setNicheFilter(nichePreset);
@@ -1508,7 +1517,16 @@ export default function ScrapeLeadsClient({
                 </div>
 
                 {/* Quality Filters (Website + Rating + Reviews) */}
-                <div className="grid grid-cols-1 gap-3 border-t border-[#ECEEF2] pt-3 sm:grid-cols-12 sm:items-end">
+                <div className="space-y-2 border-t border-[#ECEEF2] pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-medium text-slate-400">
+                    <span>Applies to new scrapes only</span>
+                    {minReviews > 0 && (
+                      <span className="text-[#78350F]">
+                        Over-fetches 2× to fill review count filter
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
                   <div className="space-y-1 sm:col-span-6">
                     <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Website Filter
@@ -1577,6 +1595,7 @@ export default function ScrapeLeadsClient({
                       <option value={50}>50+ reviews</option>
                       <option value={100}>100+ reviews</option>
                     </select>
+                  </div>
                   </div>
                 </div>
               </div>

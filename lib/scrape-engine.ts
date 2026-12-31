@@ -207,6 +207,40 @@ function buildScrapeSignature(
   return `${userId}::${searchQuery.toLowerCase()}::${maxResults}::${wf}::${ms}::${mr}`;
 }
 
+const SOCIAL_ONLY_HOSTS = [
+  "instagram.com",
+  "facebook.com",
+  "fb.com",
+  "fb.me",
+  "wa.me",
+  "whatsapp.com",
+  "linktr.ee",
+  "youtube.com",
+  "youtu.be",
+  "t.me",
+  "twitter.com",
+  "x.com",
+  "linkedin.com",
+  "g.page",
+  "maps.app.goo.gl",
+  "business.site",
+  "justdial.com",
+  "indiamart.com",
+];
+
+/** Returns true only if the URL points to a standalone website (not a social/link-in-bio page). */
+export function hasRealWebsite(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const host = new URL(normalized).hostname.toLowerCase().replace(/^www\./, "");
+    return !SOCIAL_ONLY_HOSTS.some((s) => host === s || host.endsWith(`.${s}`));
+  } catch {
+    return trimmed.length > 0;
+  }
+}
+
 export function normalizeDatasetItems(
   rawItems: unknown[],
   filters?: ScrapeLeadFilters
@@ -246,10 +280,11 @@ export function normalizeDatasetItems(
     }
 
     const website = typeof item.website === "string" ? item.website.trim() : "";
-    if (websiteFilter === "withoutWebsite" && website.length > 0) {
+    const isRealSite = hasRealWebsite(website);
+    if (websiteFilter === "withoutWebsite" && isRealSite) {
       continue;
     }
-    if (websiteFilter === "withWebsite" && website.length === 0) {
+    if (websiteFilter === "withWebsite" && !isRealSite) {
       continue;
     }
 
@@ -356,10 +391,14 @@ export function buildActorPayload(
   const location = extractLocationFromQuery(searchQuery);
   const websiteFilter = filters?.websiteFilter;
   const minStars = filters?.minStars;
+  const hasMinReviews =
+    typeof filters?.minReviews === "number" && filters.minReviews > 0;
+  // Over-fetch 2x (capped at 500) when post-filtering by minReviews so requested lead counts stay full
+  const crawlLimit = hasMinReviews ? Math.min(maxResults * 2, 500) : maxResults;
   return {
     searchStringsArray: [searchQuery],
-    maxCrawledPlaces: maxResults,
-    maxCrawledPlacesPerSearch: maxResults,
+    maxCrawledPlaces: crawlLimit,
+    maxCrawledPlacesPerSearch: crawlLimit,
     language: "en",
     skipClosedPlaces: true,
     maxImages: 0,
@@ -1408,7 +1447,8 @@ export async function pollAsyncScrape(
   clearLock();
 
   if (runStatus === "SUCCEEDED") {
-    const datasetRes = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
+    // Omit limit on terminal fetch so all remaining items past 100 are drained cleanly
+    const datasetRes = await fetchDatasetItems(params.datasetId, token, fetchFn, offset);
     if (!datasetRes.ok && datasetRes.invalidJson) {
       return {
         status: 502,
@@ -1459,8 +1499,8 @@ export async function pollAsyncScrape(
     return { status: 200, done: true, runStatus, body: successBody };
   }
 
-  // FAILED / ABORTED / TIMED-OUT -> recover remaining partial dataset items
-  const partialFetch = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
+  // FAILED / ABORTED / TIMED-OUT -> drain all remaining partial dataset items
+  const partialFetch = await fetchDatasetItems(params.datasetId, token, fetchFn, offset);
   const normalized = normalizeDatasetItems(partialFetch.items, filters);
   const classified = classifyApifyError({
     status: 400,

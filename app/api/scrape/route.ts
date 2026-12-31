@@ -92,6 +92,9 @@ export async function POST(request: NextRequest) {
           searchQuery: body.searchQuery,
           maxResults: body.maxResults,
           customApiTokens: body.customApiTokens,
+          websiteFilter: body.websiteFilter,
+          minStars: body.minStars,
+          minReviews: body.minReviews,
         },
         user.id
       );

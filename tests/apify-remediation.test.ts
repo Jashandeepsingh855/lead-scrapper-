@@ -10,6 +10,7 @@ import {
   buildActorPayload,
   cancelScrapeJob,
   executeTrackedScrape,
+  normalizeDatasetItems,
   pollAsyncScrape,
   resetScrapeEngineStateForTests,
   startAsyncScrape,
@@ -562,4 +563,33 @@ test("15. Large lead counts split cleanly into <=100 chunks", () => {
   assert.deepEqual(splitScrapeChunks(250, 100), [100, 100, 50]);
   assert.deepEqual(splitScrapeChunks(100, 100), [100]);
   assert.deepEqual(splitScrapeChunks(25, 100), [25]);
+});
+
+test("16. Website, min rating, and min review filters work in payload and normalization", () => {
+  const payload = buildActorPayload("Cafes in Jaipur", 50, {
+    websiteFilter: "withoutWebsite",
+    minStars: "four",
+    minReviews: 20,
+  });
+  assert.equal(payload.website, "withoutWebsite");
+  assert.equal(payload.placeMinimumStars, "four");
+
+  const defaultPayload = buildActorPayload("Cafes in Jaipur", 50, {
+    websiteFilter: "allPlaces",
+    minStars: "any",
+  });
+  assert.equal("website" in defaultPayload, false);
+  assert.equal("placeMinimumStars" in defaultPayload, false);
+
+  const normalized = normalizeDatasetItems(
+    [
+      { ...makePlace(1), website: "https://example.com", totalScore: 4.8, reviewsCount: 50 },
+      { ...makePlace(2), website: "", totalScore: 3.5, reviewsCount: 50 },
+      { ...makePlace(3), website: "", totalScore: 4.6, reviewsCount: 8 },
+      { ...makePlace(4), website: "", totalScore: 4.7, reviewsCount: 35 },
+    ],
+    { websiteFilter: "withoutWebsite", minStars: "four", minReviews: 20 }
+  );
+  assert.equal(normalized.leads.length, 1);
+  assert.equal(normalized.leads[0].title, "Cafe 4");
 });

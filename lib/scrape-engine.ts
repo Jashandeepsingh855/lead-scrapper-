@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { ScrapedLead, ScrapeRequestBody, ScrapeResponseBody } from "./types";
+import type {
+  ScrapedLead,
+  ScrapeMinStars,
+  ScrapeRequestBody,
+  ScrapeResponseBody,
+  ScrapeWebsiteFilter,
+} from "./types";
 import { extractLocationFromQuery } from "./vcf";
 import {
   classifyApifyError,
@@ -7,10 +13,13 @@ import {
   isValidApifyKey,
   maskToken,
   redactTokens,
+  splitScrapeChunks,
   verifyTokenPool,
   type FetchLike,
   type ScrapeErrorCategory,
 } from "./apify";
+
+export { splitScrapeChunks };
 
 const REQUESTED_ACTOR_ID = "compass~crawler-google-places";
 const CANONICAL_ACTOR_ID = "compass~crawler-google-places";
@@ -168,13 +177,55 @@ function isValidPhone(digits: string): boolean {
   return digits.length >= 7 && digits.length <= 15;
 }
 
-export function normalizeDatasetItems(rawItems: unknown[]): {
+export interface ScrapeLeadFilters {
+  websiteFilter?: ScrapeWebsiteFilter;
+  minStars?: ScrapeMinStars;
+  minReviews?: number;
+}
+
+const MIN_STARS_NUMERIC: Record<Exclude<ScrapeMinStars, "any">, number> = {
+  two: 2,
+  twoAndHalf: 2.5,
+  three: 3,
+  threeAndHalf: 3.5,
+  four: 4,
+  fourAndHalf: 4.5,
+};
+
+function buildScrapeSignature(
+  userId: string,
+  searchQuery: string,
+  maxResults: number,
+  filters?: ScrapeLeadFilters
+): string {
+  const wf = filters?.websiteFilter || "allPlaces";
+  const ms = filters?.minStars || "any";
+  const mr =
+    typeof filters?.minReviews === "number" && filters.minReviews > 0
+      ? Math.trunc(filters.minReviews)
+      : 0;
+  return `${userId}::${searchQuery.toLowerCase()}::${maxResults}::${wf}::${ms}::${mr}`;
+}
+
+export function normalizeDatasetItems(
+  rawItems: unknown[],
+  filters?: ScrapeLeadFilters
+): {
   leads: ScrapedLead[];
   totalRaw: number;
   filteredOut: number;
 } {
   const seenPhones = new Set<string>();
   const leads: ScrapedLead[] = [];
+  const websiteFilter = filters?.websiteFilter || "allPlaces";
+  const minStarsValue =
+    filters?.minStars && filters.minStars !== "any"
+      ? MIN_STARS_NUMERIC[filters.minStars]
+      : 0;
+  const minReviewsValue =
+    typeof filters?.minReviews === "number" && filters.minReviews > 0
+      ? Math.trunc(filters.minReviews)
+      : 0;
 
   for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i] as ApifyGoogleMapsPlace;
@@ -193,10 +244,26 @@ export function normalizeDatasetItems(rawItems: unknown[]): {
     if (seenPhones.has(whatsappPhone)) {
       continue;
     }
-    seenPhones.add(whatsappPhone);
+
+    const website = typeof item.website === "string" ? item.website.trim() : "";
+    if (websiteFilter === "withoutWebsite" && website.length > 0) {
+      continue;
+    }
+    if (websiteFilter === "withWebsite" && website.length === 0) {
+      continue;
+    }
 
     const rating = normalizeRating(item.totalScore ?? item.rating);
     const reviewsCount = normalizeReviewCount(item);
+
+    if (minStarsValue > 0 && (rating == null || rating < minStarsValue)) {
+      continue;
+    }
+    if (minReviewsValue > 0 && (reviewsCount == null || reviewsCount < minReviewsValue)) {
+      continue;
+    }
+
+    seenPhones.add(whatsappPhone);
 
     leads.push({
       id: item.placeId || item.cid || `lead-${i}-${whatsappPhone}`,
@@ -207,7 +274,7 @@ export function normalizeDatasetItems(rawItems: unknown[]): {
       category: typeof item.categoryName === "string" ? item.categoryName : undefined,
       rating,
       reviewsCount,
-      website: typeof item.website === "string" ? item.website : undefined,
+      website: website || undefined,
       googleMapsUrl: typeof item.url === "string" ? item.url : undefined,
     });
   }
@@ -281,8 +348,14 @@ async function fetchDatasetItems(
 
 const DEFAULT_ACTOR_MEMORY_MB = 2048;
 
-export function buildActorPayload(searchQuery: string, maxResults: number): Record<string, unknown> {
+export function buildActorPayload(
+  searchQuery: string,
+  maxResults: number,
+  filters?: ScrapeLeadFilters
+): Record<string, unknown> {
   const location = extractLocationFromQuery(searchQuery);
+  const websiteFilter = filters?.websiteFilter;
+  const minStars = filters?.minStars;
   return {
     searchStringsArray: [searchQuery],
     maxCrawledPlaces: maxResults,
@@ -299,21 +372,38 @@ export function buildActorPayload(searchQuery: string, maxResults: number): Reco
     scrapeResponseFromOwnerText: false,
     scrapeDirectories: false,
     includeWebResults: false,
+    ...(websiteFilter && websiteFilter !== "allPlaces" ? { website: websiteFilter } : {}),
+    ...(minStars && minStars !== "any" ? { placeMinimumStars: minStars } : {}),
     ...(location ? { locationQuery: location } : {}),
   };
 }
 
-export function splitScrapeChunks(maxResults: number, chunkSize = 100): number[] {
-  const safeMax = Math.min(Math.max(Math.trunc(maxResults) || 20, 1), 500);
-  const safeChunk = Math.max(1, Math.trunc(chunkSize));
-  const chunks: number[] = [];
-  let remaining = safeMax;
-  while (remaining > 0) {
-    const next = Math.min(remaining, safeChunk);
-    chunks.push(next);
-    remaining -= next;
-  }
-  return chunks;
+async function startActorWithFallback(
+  token: string,
+  requestPayload: Record<string, unknown>,
+  fetchFn: FetchLike
+): Promise<Response> {
+  const first = await fetchFn(
+    `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(token)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestPayload),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    }
+  );
+  if (first.status !== 404) return first;
+  return fetchFn(
+    `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(token)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestPayload),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    }
+  );
 }
 
 export interface ScrapeEngineOptions {
@@ -375,7 +465,12 @@ export async function executeTrackedScrape(
     };
   }
 
-  const signature = `${userId}::${searchQuery.toLowerCase()}::${maxResults}`;
+  const filters: ScrapeLeadFilters = {
+    websiteFilter: body.websiteFilter,
+    minStars: body.minStars,
+    minReviews: body.minReviews,
+  };
+  const signature = buildScrapeSignature(userId, searchQuery, maxResults, filters);
   const jobId = typeof body.jobId === "string" && body.jobId.trim() ? body.jobId.trim() : randomUUID();
 
   // Duplicate active job check (auto-evict stale/orphaned locks older than STALE_LOCK_MS)
@@ -511,7 +606,7 @@ export async function executeTrackedScrape(
   activeJobsBySignature.set(signature, jobId);
 
   const rawTokensList = candidateEntries.map((e) => e.token);
-  const requestPayload = buildActorPayload(searchQuery, maxResults);
+  const requestPayload = buildActorPayload(searchQuery, maxResults, filters);
 
   let keyRotated = false;
   const startDeadline = Date.now() + maxWaitMs;
@@ -542,28 +637,7 @@ export async function executeTrackedScrape(
       // 1. Start actor run asynchronously
       let startRes: Response;
       try {
-        startRes = await fetchFn(
-          `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(requestPayload),
-            cache: "no-store",
-            signal: AbortSignal.timeout(15_000),
-          }
-        );
-        if (startRes.status === 404) {
-          startRes = await fetchFn(
-            `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(requestPayload),
-              cache: "no-store",
-              signal: AbortSignal.timeout(15_000),
-            }
-          );
-        }
+        startRes = await startActorWithFallback(currentToken, requestPayload, fetchFn);
       } catch (err) {
         const classified = classifyApifyError({
           isTimeout: err instanceof Error && err.name === "TimeoutError",
@@ -955,7 +1029,12 @@ export async function startAsyncScrape(
     };
   }
 
-  const signature = `${userId}::${searchQuery.toLowerCase()}::${maxResults}`;
+  const filters: ScrapeLeadFilters = {
+    websiteFilter: body.websiteFilter,
+    minStars: body.minStars,
+    minReviews: body.minReviews,
+  };
+  const signature = buildScrapeSignature(userId, searchQuery, maxResults, filters);
   const jobId = typeof body.jobId === "string" && body.jobId.trim() ? body.jobId.trim() : randomUUID();
 
   const existingSigJobId = activeJobsBySignature.get(signature);
@@ -1075,7 +1154,7 @@ export async function startAsyncScrape(
   }
 
   const rawTokensList = candidateEntries.map((e) => e.token);
-  const requestPayload = buildActorPayload(searchQuery, maxResults);
+  const requestPayload = buildActorPayload(searchQuery, maxResults, filters);
 
   let keyRotated = false;
   for (let pos = 0; pos < runnableIndices.length; pos++) {
@@ -1085,28 +1164,7 @@ export async function startAsyncScrape(
 
     let startRes: Response;
     try {
-      startRes = await fetchFn(
-        `https://api.apify.com/v2/actors/${REQUESTED_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestPayload),
-          cache: "no-store",
-          signal: AbortSignal.timeout(15_000),
-        }
-      );
-      if (startRes.status === 404) {
-        startRes = await fetchFn(
-          `https://api.apify.com/v2/actors/${CANONICAL_ACTOR_ID}/runs?token=${encodeURIComponent(currentToken)}&memory=${DEFAULT_ACTOR_MEMORY_MB}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(requestPayload),
-            cache: "no-store",
-            signal: AbortSignal.timeout(15_000),
-          }
-        );
-      }
+      startRes = await startActorWithFallback(currentToken, requestPayload, fetchFn);
     } catch (err) {
       const classified = classifyApifyError({
         isTimeout: err instanceof Error && err.name === "TimeoutError",
@@ -1248,12 +1306,20 @@ export async function pollAsyncScrape(
     maxResults?: number;
     customApiTokens?: string[];
     envTokens?: string[];
+    websiteFilter?: ScrapeWebsiteFilter;
+    minStars?: ScrapeMinStars;
+    minReviews?: number;
   },
   userId: string,
   fetchFn: FetchLike = fetch
 ): Promise<{ status: number; done: boolean; runStatus?: string; body: ScrapeResponseBody }> {
   const offset = typeof params.offset === "number" && params.offset >= 0 ? Math.trunc(params.offset) : 0;
   const limit = typeof params.limit === "number" && params.limit > 0 ? Math.trunc(params.limit) : undefined;
+  const filters: ScrapeLeadFilters = {
+    websiteFilter: params.websiteFilter,
+    minStars: params.minStars,
+    minReviews: params.minReviews,
+  };
   const candidateEntries = resolveCandidateEntries(params.customApiTokens, params.envTokens);
   const entry = candidateEntries[params.activeKeyIndex] ?? activeJobsById.get(params.jobId);
   const token =
@@ -1321,7 +1387,7 @@ export async function pollAsyncScrape(
   if (runStatus === "RUNNING" || runStatus === "READY") {
     const partialBatch = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
     const normalized = partialBatch.ok
-      ? normalizeDatasetItems(partialBatch.items)
+      ? normalizeDatasetItems(partialBatch.items, filters)
       : { leads: [], totalRaw: 0, filteredOut: 0 };
     return {
       status: 202,
@@ -1363,7 +1429,7 @@ export async function pollAsyncScrape(
       };
     }
 
-    const normalized = normalizeDatasetItems(datasetRes.items);
+    const normalized = normalizeDatasetItems(datasetRes.items, filters);
     const nextOffset = offset + datasetRes.items.length;
     const successBody: ScrapeResponseBody = {
       ...normalized,
@@ -1377,13 +1443,13 @@ export async function pollAsyncScrape(
       ...(normalized.leads.length === 0 && offset === 0
         ? {
             errorCategory: "empty_results" as const,
-            warning: "Scrape succeeded with 0 leads containing valid phone numbers.",
+            warning: "Scrape succeeded with 0 leads matching your phone and quality filters.",
           }
         : {}),
     };
 
     if (params.searchQuery && params.maxResults && offset === 0) {
-      const sig = `${userId}::${params.searchQuery.trim().toLowerCase()}::${params.maxResults}`;
+      const sig = buildScrapeSignature(userId, params.searchQuery.trim(), params.maxResults, filters);
       completedCache.set(sig, {
         response: successBody,
         expiresAt: Date.now() + COMPLETED_CACHE_TTL_MS,
@@ -1395,7 +1461,7 @@ export async function pollAsyncScrape(
 
   // FAILED / ABORTED / TIMED-OUT -> recover remaining partial dataset items
   const partialFetch = await fetchDatasetItems(params.datasetId, token, fetchFn, offset, limit);
-  const normalized = normalizeDatasetItems(partialFetch.items);
+  const normalized = normalizeDatasetItems(partialFetch.items, filters);
   const classified = classifyApifyError({
     status: 400,
     errorText: `Actor run did not succeed (run ID: ${params.runId}, status: ${runStatus}).`,

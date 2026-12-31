@@ -28,7 +28,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
+import type {
+  ScrapedLead,
+  ScrapeMinStars,
+  ScrapeResponseBody,
+  ScrapeWebsiteFilter,
+  VcfPlatform,
+} from "@/lib/types";
 import type { CRMCheckField, CRMLead } from "@/lib/crm-types";
 import {
   estimateScrapeCostUsd,
@@ -133,6 +139,9 @@ export default function ScrapeLeadsClient({
   const [cityInput, setCityInput] = useState("");
   const [maxResultsDraft, setMaxResultsDraft] = useState<string>("20");
   const [maxClampHint, setMaxClampHint] = useState<string | null>(null);
+  const [websiteFilter, setWebsiteFilter] = useState<ScrapeWebsiteFilter>("allPlaces");
+  const [minStars, setMinStars] = useState<ScrapeMinStars>("any");
+  const [minReviews, setMinReviews] = useState<number>(0);
   const [isScraping, setIsScraping] = useState(false);
   const [scrapePhase, setScrapePhase] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
@@ -580,6 +589,9 @@ export default function ScrapeLeadsClient({
             customApiTokens: customKeys.length > 0 ? customKeys : undefined,
             jobId: chunkJobId,
             forceFresh,
+            websiteFilter,
+            minStars,
+            minReviews: minReviews > 0 ? minReviews : undefined,
           }),
         });
 
@@ -655,6 +667,9 @@ export default function ScrapeLeadsClient({
               searchQuery: combinedQuery,
               maxResults: chunkMax,
               customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+              websiteFilter,
+              minStars,
+              minReviews: minReviews > 0 ? minReviews : undefined,
             }),
           });
 
@@ -1489,6 +1504,79 @@ export default function ScrapeLeadsClient({
                         Est. ~${estimateScrapeCostUsd(Number(maxResultsDraft) || 20).toFixed(2)} Apify credit (actual billed may vary)
                       </p>
                     )}
+                  </div>
+                </div>
+
+                {/* Quality Filters (Website + Rating + Reviews) */}
+                <div className="grid grid-cols-1 gap-3 border-t border-[#ECEEF2] pt-3 sm:grid-cols-12 sm:items-end">
+                  <div className="space-y-1 sm:col-span-6">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Website Filter
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1 ring-1 ring-[#E5E7EB]">
+                      {(
+                        [
+                          { id: "allPlaces", label: "All" },
+                          { id: "withoutWebsite", label: "No Website" },
+                          { id: "withWebsite", label: "Has Site" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setWebsiteFilter(opt.id)}
+                          className={`cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${
+                            websiteFilter === opt.id
+                              ? "bg-[#1D1E22] text-white shadow-2xs"
+                              : "text-slate-600 hover:text-[#1D1E22]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-3">
+                    <label
+                      htmlFor="scrape-min-stars"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-400"
+                    >
+                      Min Rating
+                    </label>
+                    <select
+                      id="scrape-min-stars"
+                      value={minStars}
+                      onChange={(e) => setMinStars(e.target.value as ScrapeMinStars)}
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-base font-semibold text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
+                    >
+                      <option value="any">Any rating</option>
+                      <option value="three">3.0★ &amp; up</option>
+                      <option value="threeAndHalf">3.5★ &amp; up</option>
+                      <option value="four">4.0★ &amp; up</option>
+                      <option value="fourAndHalf">4.5★ &amp; up</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-3">
+                    <label
+                      htmlFor="scrape-min-reviews"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-400"
+                    >
+                      Min Reviews
+                    </label>
+                    <select
+                      id="scrape-min-reviews"
+                      value={minReviews}
+                      onChange={(e) => setMinReviews(Number(e.target.value) || 0)}
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-base font-semibold text-[#1D1E22] outline-none focus:border-[#1D1E22] sm:text-xs"
+                    >
+                      <option value={0}>Any count</option>
+                      <option value={10}>10+ reviews</option>
+                      <option value={20}>20+ reviews</option>
+                      <option value={50}>50+ reviews</option>
+                      <option value={100}>100+ reviews</option>
+                    </select>
                   </div>
                 </div>
               </div>

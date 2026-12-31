@@ -42,7 +42,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import type { ScrapedLead, ScrapeResponseBody, VcfPlatform } from "@/lib/types";
+import type { ScrapedLead, VcfPlatform } from "@/lib/types";
 import type { CRMCheckField, CRMLead, CRMStatusFilter } from "@/lib/crm-types";
 import type { ApifyKeySummary } from "@/lib/apify";
 import {
@@ -60,7 +60,6 @@ import {
   classifyNiche,
   computeOpportunity,
   computeWinRateAnalytics,
-  deduplicateScrapedLeads,
   DEFAULT_OFFER_CONFIG,
   getNicheMeta,
   isFollowUpDue,
@@ -96,7 +95,6 @@ import {
   saveAgencySettingsToSupabase,
   signOutUser,
   subscribeAuthChanges,
-  upsertLeadsToSupabase,
   upsertSingleLeadToSupabase,
   type SupabaseAuthUser,
 } from "@/lib/supabase";
@@ -107,10 +105,6 @@ const LeadDrawer = dynamic(() => import("@/components/LeadDrawer"), { ssr: false
 const OfferSettingsDrawer = dynamic(() => import("@/components/OfferSettingsDrawer"), {
   ssr: false,
 });
-const ScrapeModal = dynamic(
-  () => import("@/components/DashboardModals").then((m) => m.ScrapeModal),
-  { ssr: false }
-);
 const KeyPoolModal = dynamic(
   () => import("@/components/DashboardModals").then((m) => m.KeyPoolModal),
   { ssr: false }
@@ -155,7 +149,6 @@ export default function LeadDashboardClient({
   const router = useRouter();
   // Navigation & UI Modals
   const [navView, setNavView] = useState<NavView>("overview");
-  const [isScrapeModalOpen, setIsScrapeModalOpen] = useState(false);
   const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState(false);
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
@@ -174,12 +167,11 @@ export default function LeadDashboardClient({
       ? localStorage.getItem("leadflow_last_query") || ""
       : ""
   );
-  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+  const [recentSearches] = useState<string[]>(() =>
     isClientBooted() ? readCachedJson<string[]>("leadflow_recent_searches", []) : []
   );
-  const [selectedScrapeNiche, setSelectedScrapeNiche] = useState<NicheFilter>("all");
-  const [maxResults, setMaxResults] = useState<number>(20);
-  const [locationOverride, setLocationOverride] = useState<string>("");
+  const [maxResults] = useState<number>(20);
+  const [locationOverride] = useState<string>("");
   const [pitchTemplate, setPitchTemplate] = useState<string>(() => {
     if (!isClientBooted() || typeof window === "undefined") return DEFAULT_PITCH_TEMPLATE;
     const saved = localStorage.getItem("leadflow_pitch_template");
@@ -210,7 +202,7 @@ export default function LeadDashboardClient({
           )
         : null
   );
-  const [isScraping, setIsScraping] = useState(false);
+  const [isScraping] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Key Pool State
@@ -364,12 +356,6 @@ export default function LeadDashboardClient({
 
         const savedQuery = localStorage.getItem("leadflow_last_query");
         if (savedQuery) setSearchQuery(savedQuery);
-
-        const savedRecent = localStorage.getItem("leadflow_recent_searches");
-        if (savedRecent) {
-          const parsed = JSON.parse(savedRecent);
-          if (Array.isArray(parsed)) setRecentSearches(parsed);
-        }
 
         const savedCalled = localStorage.getItem("leadflow_called_ids");
         if (savedCalled) {
@@ -1186,93 +1172,6 @@ export default function LeadDashboardClient({
       upsertSingleLeadToSupabase(fullRecord).then((sb) => {
         if (sb.ok) triggerSyncPulse();
       });
-    }
-  }
-
-  async function handleRunScraper(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmedQuery = searchQuery.trim();
-    if (!trimmedQuery) {
-      setErrorMessage("Please enter a Google Maps search query.");
-      return;
-    }
-
-    setIsScraping(true);
-    setErrorMessage(null);
-    setDownloadSuccessPlatform(null);
-
-    try {
-      const response = await fetch("/api/scrape", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          searchQuery: trimmedQuery,
-          maxResults: Number.isFinite(maxResults) && maxResults > 0 ? maxResults : 20,
-          customApiTokens: customKeys.length > 0 ? customKeys : undefined,
-        }),
-      });
-      const data = (await response.json()) as ScrapeResponseBody;
-      if (!response.ok) throw new Error(data.error || `Scraper failed (${response.status})`);
-
-      const { added, skippedCount } = deduplicateScrapedLeads(data.leads, leads, crmLeads);
-      setLeads((prev) => [...added, ...prev]);
-      setScrapeStats({ totalRaw: data.totalRaw, filteredOut: data.filteredOut });
-
-      setScrapeToast(
-        skippedCount > 0
-          ? `Added ${added.length} new leads • Skipped ${skippedCount} duplicates`
-          : `Added ${added.length} new leads`
-      );
-      setTimeout(() => setScrapeToast(null), 5000);
-
-      if (added.length > 0) {
-        const overrideMap: Record<string, NicheCategory> = {};
-        const freshCRM = added.map((l) => {
-          const item = scrapedToCRM(l, trimmedQuery);
-          if (selectedScrapeNiche !== "all") {
-            overrideMap[l.id] = selectedScrapeNiche;
-            item.niche = getNicheMeta(selectedScrapeNiche).label;
-          }
-          return item;
-        });
-        if (selectedScrapeNiche !== "all") {
-          setLeadNicheOverrides((prev) => ({ ...prev, ...overrideMap }));
-          setNicheFilter(selectedScrapeNiche);
-        } else {
-          setNicheFilter("all");
-        }
-        setCrmLeads((prev) => [...freshCRM, ...prev]);
-        if (isSupabaseConfigured) {
-          upsertLeadsToSupabase(freshCRM).then((sbRes) => {
-            triggerSyncPulse();
-            setSyncStatus(
-              `Synced ${sbRes.inserted} to Supabase${sbRes.skipped ? ` (${sbRes.skipped} dupes)` : ""}`
-            );
-            setTimeout(() => setSyncStatus(null), 4000);
-          });
-        }
-      }
-
-      if (data.totalKeysConfigured) {
-        setActiveKeyInfo({
-          index: data.activeKeyIndex ?? 0,
-          masked: data.activeKeyMasked ?? "Key Active",
-          total: data.totalKeysConfigured,
-          keyRotated: data.keyRotated,
-          rotationMessage: data.rotationMessage,
-        });
-      }
-
-      setTableFilter("");
-      setRecentSearches((prev) =>
-        [trimmedQuery, ...prev.filter((q) => q.toLowerCase() !== trimmedQuery.toLowerCase())].slice(0, 6)
-      );
-      setIsScrapeModalOpen(false);
-      setNavView("overview");
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to run Apify scraper.");
-    } finally {
-      setIsScraping(false);
     }
   }
 
@@ -3391,33 +3290,6 @@ export default function LeadDashboardClient({
       )}
 
       {/* MODALS (Lazy loaded only when opened) */}
-      {isScrapeModalOpen && (
-        <ScrapeModal
-          open={isScrapeModalOpen}
-          onClose={() => setIsScrapeModalOpen(false)}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-          recentSearches={recentSearches}
-          selectedScrapeNiche={selectedScrapeNiche}
-          setSelectedScrapeNiche={setSelectedScrapeNiche}
-          maxResults={maxResults}
-          setMaxResults={setMaxResults}
-          effectiveLocation={effectiveLocation}
-          locationOverride={locationOverride}
-          setLocationOverride={setLocationOverride}
-          pitchTemplate={pitchTemplate}
-          setPitchTemplate={setPitchTemplate}
-          onInsertVariable={(t) =>
-            setPitchTemplate((prev) => (prev.includes(t) ? prev : `${prev.trim()} ${t}`))
-          }
-          isScraping={isScraping}
-          errorMessage={errorMessage}
-          onSubmit={handleRunScraper}
-          onOpenKeyModal={() => setIsKeyModalOpen(true)}
-          onOpenOfferSettings={() => setIsOfferDrawerOpen(true)}
-        />
-      )}
-
       {isKeyModalOpen && (
         <KeyPoolModal
           open={isKeyModalOpen}

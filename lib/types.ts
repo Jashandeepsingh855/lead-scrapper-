@@ -13,6 +13,17 @@ export interface ScrapedLead {
   googleMapsUrl?: string;
 }
 
+export type ScrapeWebsiteFilter = "allPlaces" | "withoutWebsite" | "withWebsite";
+
+export type ScrapeMinStars =
+  | "any"
+  | "two"
+  | "twoAndHalf"
+  | "three"
+  | "threeAndHalf"
+  | "four"
+  | "fourAndHalf";
+
 export interface ScrapeRequestBody {
   searchQuery: string;
   maxResults: number;
@@ -20,6 +31,9 @@ export interface ScrapeRequestBody {
   jobId?: string;
   forceFresh?: boolean;
   maxCostUsd?: number;
+  websiteFilter?: ScrapeWebsiteFilter;
+  minStars?: ScrapeMinStars;
+  minReviews?: number;
 }
 
 export interface KeyPoolInfo {

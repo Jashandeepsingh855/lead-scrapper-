@@ -540,6 +540,24 @@ export default function WhatsAppOutreachClient({
     }
   }
 
+  async function handleResetWhatsAppLeads() {
+    if (leads.length === 0) return;
+    if (
+      !window.confirm(
+        `Delete all ${leads.length} WhatsApp Outreach leads? Your Cold Calling leads will NOT be touched.`
+      )
+    ) {
+      return;
+    }
+    const ids = leads.map((l) => l.id);
+    setLeads([]);
+    writeStorageJson(STORAGE_KEYS.leads, []);
+    if (isSupabaseConfigured) {
+      await deleteLeadsFromSupabase(ids).catch(() => {});
+    }
+    setNotice("Cleared all WhatsApp Outreach leads. Cold Calling leads are untouched.");
+  }
+
   const previewSample = visibleLeads[0];
   const previewText = renderWhatsAppTemplate(draftBody || activeTemplate.body, {
     name: previewSample?.crm.business_name || "Brew Corner",
@@ -596,6 +614,16 @@ export default function WhatsAppOutreachClient({
               >
                 <Download className="h-4 w-4" />
                 Export .vcf
+              </button>
+            )}
+            {leads.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleResetWhatsAppLeads()}
+                className="apple-pill inline-flex h-10 cursor-pointer items-center gap-1.5 bg-[#FFF2F2] px-4 text-[13px] font-medium text-[#C50000] hover:bg-[#FFE3E3]"
+              >
+                <Trash2 className="h-4 w-4" />
+                Reset List
               </button>
             )}
             <button

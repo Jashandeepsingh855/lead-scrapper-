@@ -39,48 +39,44 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-[#18191C] p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-[28px] bg-white p-7 text-[#18191C] shadow-[0_24px_70px_-15px_rgba(0,0,0,0.45)] sm:p-9">
-        {/* Brand Header */}
+    <div className="flex min-h-screen w-full items-center justify-center bg-[#F5F5F7] p-4 sm:p-6">
+      <div className="apple-card w-full max-w-md p-7 text-[#1D1D1F] sm:p-9">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F7F3E8] shadow-xs">
-              <span className="flex items-center -space-x-1.5" aria-hidden="true">
-                <span className="h-4 w-4 rounded-full bg-[#F5C954]" />
-                <span className="h-4 w-4 rounded-full bg-[#18191C]" />
-              </span>
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1D1D1F]"
+            >
+              <span className="h-3 w-3 rounded-full bg-white" />
             </span>
             <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-[#18191C]">
-                LeadFlow CRM
+              <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[#1D1D1F]">
+                LeadFlow
               </h1>
-              <p className="text-[11px] font-medium text-slate-400">
-                Agency Lead Generation Workspace
-              </p>
+              <p className="text-[12px] text-[#6E6E73]">WhatsApp Outreach &amp; Cold Calling</p>
             </div>
           </div>
 
-          <span className="rounded-full bg-[#F4F5F7] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Auth
+          <span className="rounded-full bg-[#F5F5F7] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#6E6E73]">
+            Sign In
           </span>
         </div>
 
-        <div className="mt-7">
-          <h2 className="text-2xl font-extrabold tracking-tight text-[#18191C]">
-            Sign in to continue
+        <div className="mt-8">
+          <h2 className="text-[28px] font-semibold leading-tight tracking-[-0.025em] text-[#1D1D1F]">
+            Welcome back.
           </h2>
-          <p className="mt-1 text-xs font-medium text-slate-500">
-            Enter your Supabase Auth credentials to access leads, outreach batches, and analytics.
+          <p className="mt-1.5 text-[14px] text-[#6E6E73]">
+            Sign in to access your WhatsApp Outreach and Cold Calling workspaces.
           </p>
         </div>
 
         {!isSupabaseConfigured && (
-          <div className="mt-5 flex items-start gap-2 rounded-2xl bg-[#FAF4E6] px-3.5 py-3 text-xs font-medium text-[#78350F]">
+          <div className="mt-5 flex items-start gap-2 rounded-2xl bg-[#FFF9F4] px-3.5 py-3 text-[12px] font-medium text-[#B64400]">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Set <code className="font-mono font-bold">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> in{" "}
-              <code className="font-mono font-bold">.env.local</code> and restart{" "}
-              <code className="font-mono font-bold">npm run dev</code> before signing in.
+              Set <code className="font-mono font-semibold">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> in{" "}
+              <code className="font-mono font-semibold">.env.local</code> and restart the server.
             </span>
           </div>
         )}
@@ -88,7 +84,7 @@ export default function LoginPage() {
         {errorMsg && (
           <div
             role="alert"
-            className="mt-5 flex items-start gap-2 rounded-2xl bg-rose-50 px-3.5 py-3 text-xs font-semibold text-rose-700"
+            className="mt-5 flex items-start gap-2 rounded-2xl bg-[#FFF2F2] px-3.5 py-3 text-[13px] font-medium text-[#C50000]"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
@@ -97,11 +93,11 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="login-email" className="block text-xs font-bold text-[#18191C]">
-              Email Address
+            <label htmlFor="login-email" className="block text-[12px] font-medium text-[#424245]">
+              Email
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6E6E73]" />
               <input
                 id="login-email"
                 type="email"
@@ -111,17 +107,17 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@agency.com"
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-3.5 pl-10 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-sm"
+                className="w-full rounded-2xl border border-[#D2D2D7] bg-[#F5F5F7] py-3 pr-3.5 pl-10 text-base text-[#1D1D1F] placeholder-[#86868B] outline-none transition focus:border-[#0071E3] focus:bg-white sm:text-[14px]"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="login-password" className="block text-xs font-bold text-[#18191C]">
+            <label htmlFor="login-password" className="block text-[12px] font-medium text-[#424245]">
               Password
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6E6E73]" />
               <input
                 id="login-password"
                 type={showPassword ? "text" : "password"}
@@ -130,13 +126,13 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-2xl border border-[#E5E7EB] bg-[#F8F9FB] py-3 pr-10 pl-10 text-base font-medium text-[#18191C] placeholder-slate-400 outline-none transition focus:border-[#18191C] focus:bg-white sm:text-sm"
+                className="w-full rounded-2xl border border-[#D2D2D7] bg-[#F5F5F7] py-3 pr-10 pl-10 text-base text-[#1D1D1F] placeholder-[#86868B] outline-none transition focus:border-[#0071E3] focus:bg-white sm:text-[14px]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-[#18191C]"
+                className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-[#6E6E73] hover:text-[#1D1D1F]"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -146,15 +142,15 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#18191C] py-3.5 text-xs font-bold text-white transition hover:bg-[#2A2C32] active:scale-[0.99] disabled:opacity-50"
+            className="apple-pill mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 bg-[#0071E3] py-3.5 text-[14px] font-medium text-white hover:bg-[#0066CC] active:scale-[0.99] disabled:opacity-50"
           >
             <span>{isSubmitting ? "Signing in..." : "Sign In"}</span>
-            {!isSubmitting && <ArrowRight className="h-4 w-4 text-[#F7F3E8]" />}
+            {!isSubmitting && <ArrowRight className="h-4 w-4" />}
           </button>
         </form>
 
-        <p className="mt-6 border-t border-[#F1F3F5] pt-4 text-center text-[11px] font-medium text-slate-400">
-          Private workspace access · Users are managed in Supabase Auth → Users
+        <p className="mt-6 border-t border-[#D2D2D7]/55 pt-4 text-center text-[11px] text-[#6E6E73]">
+          Private workspace access · Managed in Supabase Auth
         </p>
       </div>
     </div>

@@ -71,8 +71,8 @@ const PRESET_LIMITS = [15, 25, 50, 100];
 
 const OUTCOME_OPTIONS: Array<{ id: Exclude<CallOutcome, "none">; label: string; activeClass: string }> = [
   { id: "interested", label: "Interested", activeClass: "bg-[#14532D] text-white" },
-  { id: "callback", label: "Callback", activeClass: "bg-[#78350F] text-white" },
-  { id: "no_answer", label: "No Answer", activeClass: "bg-[#1D1E22] text-white" },
+  { id: "callback", label: "Callback", activeClass: "bg-[#0066CC] text-white" },
+  { id: "no_answer", label: "No Answer", activeClass: "bg-[#1D1D1F] text-white" },
   { id: "busy", label: "Busy", activeClass: "bg-slate-700 text-white" },
   { id: "not_interested", label: "Not Interested", activeClass: "bg-rose-700 text-white" },
 ];
@@ -598,7 +598,7 @@ export default function CallLeadsClient({
                 type="button"
                 onClick={() => void hydrateFromSupabase(true)}
                 disabled={isSyncing}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F3F4F6] px-3.5 text-xs font-semibold text-[#1D1E22] hover:bg-[#E7E9EE] disabled:opacity-60"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#E8E8ED] px-3.5 text-xs font-semibold text-[#1D1D1F] hover:bg-[#D2D2D7] disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
                 {syncBadge || (isSyncing ? "Syncing..." : "Refresh")}
@@ -607,7 +607,7 @@ export default function CallLeadsClient({
                 <button
                   type="button"
                   onClick={() => handleExportVcf("apple")}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#F7D774] px-3.5 text-xs font-bold text-[#1D1E22]"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#E8E8ED] px-3.5 text-xs font-semibold text-[#1D1D1F] hover:bg-[#D2D2D7]"
                 >
                   <Download className="h-3.5 w-3.5" /> Export .vcf ({visibleLeads.length})
                 </button>
@@ -626,19 +626,19 @@ export default function CallLeadsClient({
 
           {/* Compact KPI Strip */}
           <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-            <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-3 sm:p-4">
-              <p className="text-[11px] font-semibold text-slate-400">To Call</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#1D1E22] sm:text-2xl">
+            <div className="rounded-2xl border border-[#D2D2D7] bg-[#F5F5F7] p-3 sm:p-4">
+              <p className="text-[11px] font-semibold text-[#6E6E73]">To Call</p>
+              <p className="mt-1 font-mono text-xl font-bold text-[#1D1D1F] sm:text-2xl">
                 {kpis.toCall}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-3 sm:p-4">
-              <p className="text-[11px] font-semibold text-slate-400">Called</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#1D1E22] sm:text-2xl">
+            <div className="rounded-2xl border border-[#D2D2D7] bg-[#F5F5F7] p-3 sm:p-4">
+              <p className="text-[11px] font-semibold text-[#6E6E73]">Called</p>
+              <p className="mt-1 font-mono text-xl font-bold text-[#1D1D1F] sm:text-2xl">
                 {kpis.called}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#ECEEF2] bg-[#E9F7EF] p-3 sm:p-4">
+            <div className="rounded-2xl border border-[#D2D2D7] bg-[#E9F7EF] p-3 sm:p-4">
               <p className="text-[11px] font-semibold text-[#14532D]">Hot / Callback</p>
               <p className="mt-1 font-mono text-xl font-bold text-[#14532D] sm:text-2xl">
                 {kpis.hot}
@@ -683,12 +683,12 @@ export default function CallLeadsClient({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <form
               onSubmit={handleRunCallScrape}
-              className="flex flex-col justify-between gap-4 rounded-2xl border border-[#ECEEF2] bg-[#FAFBFB] p-4 sm:rounded-[22px] sm:p-5 lg:col-span-7"
+              className="flex flex-col justify-between gap-4 rounded-2xl border border-[#D2D2D7] bg-[#F5F5F7] p-4 sm:rounded-[28px] sm:p-5 lg:col-span-7"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-[#1D1E22]">Scrape Calling List</h2>
-                  <span className="rounded-full bg-[#FAF4E6] px-2.5 py-0.5 text-[10px] font-bold text-[#78350F]">
+                  <h2 className="text-sm font-bold text-[#1D1D1F]">Scrape Calling List</h2>
+                  <span className="rounded-full bg-[#E8F2FC] px-2.5 py-0.5 text-[10px] font-bold text-[#0066CC]">
                     Call-Only Pool
                   </span>
                 </div>
@@ -699,8 +699,8 @@ export default function CallLeadsClient({
                     onClick={() => setNichePreset("all")}
                     className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${
                       nichePreset === "all"
-                        ? "bg-[#1D1E22] text-white"
-                        : "bg-white text-slate-600 ring-1 ring-[#E5E7EB]"
+                        ? "bg-[#1D1D1F] text-white"
+                        : "bg-white text-[#424245] ring-1 ring-[#E5E7EB]"
                     }`}
                   >
                     Any Category
@@ -712,7 +712,7 @@ export default function CallLeadsClient({
                       onClick={() => setNichePreset(cat.id)}
                       className={`shrink-0 cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold ${
                         nichePreset === cat.id
-                          ? "border-[#1D1E22] bg-[#1D1E22] text-white"
+                          ? "border-[#1D1D1F] bg-[#1D1D1F] text-white"
                           : cat.badgeClass
                       }`}
                     >
@@ -723,7 +723,7 @@ export default function CallLeadsClient({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                   <div className="space-y-1 sm:col-span-5">
-                    <label htmlFor="call-query" className="block text-xs font-semibold text-[#1D1E22]">
+                    <label htmlFor="call-query" className="block text-xs font-semibold text-[#1D1D1F]">
                       Shop Category / Term
                     </label>
                     <input
@@ -732,11 +732,11 @@ export default function CallLeadsClient({
                       value={queryText}
                       onChange={(e) => setQueryText(e.target.value)}
                       placeholder="e.g. hardware stores, gyms..."
-                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:border-[#1D1E22] sm:text-xs"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:border-[#1D1D1F] sm:text-xs"
                     />
                   </div>
                   <div className="space-y-1 sm:col-span-4">
-                    <label htmlFor="call-city" className="block text-xs font-semibold text-[#1D1E22]">
+                    <label htmlFor="call-city" className="block text-xs font-semibold text-[#1D1D1F]">
                       City / Area
                     </label>
                     <input
@@ -745,11 +745,11 @@ export default function CallLeadsClient({
                       value={cityInput}
                       onChange={(e) => setCityInput(e.target.value)}
                       placeholder="e.g. Hanumangarh"
-                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:border-[#1D1E22] sm:text-xs"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-base font-medium outline-none focus:border-[#1D1D1F] sm:text-xs"
                     />
                   </div>
                   <div className="space-y-1 sm:col-span-3">
-                    <label htmlFor="call-limit" className="block text-xs font-semibold text-[#1D1E22]">
+                    <label htmlFor="call-limit" className="block text-xs font-semibold text-[#1D1D1F]">
                       Max Leads
                     </label>
                     <input
@@ -759,25 +759,25 @@ export default function CallLeadsClient({
                       value={maxResultsDraft}
                       onChange={(e) => setMaxResultsDraft(e.target.value.replace(/[^0-9]/g, ""))}
                       onBlur={() => commitMaxDraft(maxResultsDraft)}
-                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold outline-none focus:border-[#1D1E22] sm:text-xs"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 font-mono text-base font-bold outline-none focus:border-[#1D1D1F] sm:text-xs"
                     />
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-[#6E6E73]">
                       {maxClampHint || `Est. ~$${estimateScrapeCostUsd(Number(maxResultsDraft) || 20).toFixed(2)}`}
                     </p>
                   </div>
                 </div>
 
                 {/* Quality Filters (Live + Scrape) */}
-                <div className="space-y-2 border-t border-[#ECEEF2] pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-medium text-slate-500">
+                <div className="space-y-2 border-t border-[#D2D2D7] pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-medium text-[#6E6E73]">
                     <span>
                       Filters new scrapes &amp; list below live ·{" "}
-                      <strong className="font-bold text-[#1D1E22]">{visibleLeads.length} matching</strong>
+                      <strong className="font-bold text-[#1D1D1F]">{visibleLeads.length} matching</strong>
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
                     <div className="space-y-1 sm:col-span-6">
-                      <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="block text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
                         Website Filter
                       </span>
                       <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1 ring-1 ring-[#E5E7EB]">
@@ -794,8 +794,8 @@ export default function CallLeadsClient({
                             onClick={() => setWebsiteFilter(opt.id)}
                             className={`cursor-pointer rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${
                               websiteFilter === opt.id
-                                ? "bg-[#1D1E22] text-white"
-                                : "text-slate-600 hover:text-[#1D1E22]"
+                                ? "bg-[#1D1D1F] text-white"
+                                : "text-[#424245] hover:text-[#1D1D1F]"
                             }`}
                           >
                             {opt.label}
@@ -804,14 +804,14 @@ export default function CallLeadsClient({
                       </div>
                     </div>
                     <div className="space-y-1 sm:col-span-3">
-                      <label htmlFor="call-stars" className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      <label htmlFor="call-stars" className="block text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
                         Min Rating
                       </label>
                       <select
                         id="call-stars"
                         value={minStars}
                         onChange={(e) => setMinStars(e.target.value as ScrapeMinStars)}
-                        className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-base font-semibold outline-none focus:border-[#1D1E22] sm:text-xs"
+                        className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-base font-semibold outline-none focus:border-[#1D1D1F] sm:text-xs"
                       >
                         <option value="any">Any rating</option>
                         <option value="three">3.0★ &amp; up</option>
@@ -821,14 +821,14 @@ export default function CallLeadsClient({
                       </select>
                     </div>
                     <div className="space-y-1 sm:col-span-3">
-                      <label htmlFor="call-reviews" className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      <label htmlFor="call-reviews" className="block text-[11px] font-bold uppercase tracking-wider text-[#6E6E73]">
                         Min Reviews
                       </label>
                       <select
                         id="call-reviews"
                         value={minReviews}
                         onChange={(e) => setMinReviews(Number(e.target.value) || 0)}
-                        className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-base font-semibold outline-none focus:border-[#1D1E22] sm:text-xs"
+                        className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-base font-semibold outline-none focus:border-[#1D1D1F] sm:text-xs"
                       >
                         <option value={0}>Any count</option>
                         <option value={10}>10+ reviews</option>
@@ -850,19 +850,19 @@ export default function CallLeadsClient({
                       onClick={() => setMaxResultsDraft(String(num))}
                       className={`cursor-pointer rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${
                         Number(maxResultsDraft) === num
-                          ? "bg-[#1D1E22] text-white"
-                          : "bg-white text-slate-600 ring-1 ring-[#E5E7EB]"
+                          ? "bg-[#1D1D1F] text-white"
+                          : "bg-white text-[#424245] ring-1 ring-[#E5E7EB]"
                       }`}
                     >
                       {num}
                     </button>
                   ))}
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-[#E5E7EB]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#424245] ring-1 ring-[#E5E7EB]">
                     <input
                       type="checkbox"
                       checked={forceFresh}
                       onChange={(e) => setForceFresh(e.target.checked)}
-                      className="h-3 w-3 accent-[#1D1E22]"
+                      className="h-3 w-3 accent-[#1D1D1F]"
                     />
                     Fresh
                   </label>
@@ -881,9 +881,9 @@ export default function CallLeadsClient({
                   <button
                     type="submit"
                     disabled={isScraping || (!queryText.trim() && !cityInput.trim())}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#1D1E22] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-45"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#0071E3] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0066CC] disabled:opacity-45"
                   >
-                    <Compass className={`h-3.5 w-3.5 text-[#F7D774] ${isScraping ? "animate-spin" : ""}`} />
+                    <Compass className={`h-3.5 w-3.5 text-[#FFFFFF] ${isScraping ? "animate-spin" : ""}`} />
                     {isScraping ? scrapePhase || "Scraping..." : "Scrape Calling Leads"}
                   </button>
                 </div>
@@ -891,18 +891,18 @@ export default function CallLeadsClient({
             </form>
 
             {/* Calling Batch History */}
-            <div className="flex flex-col rounded-2xl border border-[#ECEEF2] bg-white p-4 sm:rounded-[22px] sm:p-5 lg:col-span-5">
+            <div className="flex flex-col rounded-2xl border border-[#D2D2D7] bg-white p-4 sm:rounded-[28px] sm:p-5 lg:col-span-5">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <History className="h-4 w-4 text-[#1D1E22]" />
-                  <h2 className="text-sm font-bold text-[#1D1E22]">Calling Batches</h2>
+                  <History className="h-4 w-4 text-[#1D1D1F]" />
+                  <h2 className="text-sm font-bold text-[#1D1D1F]">Calling Batches</h2>
                 </div>
                 {batches.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowAllLeads((v) => !v)}
                     className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${
-                      showAllLeads ? "bg-[#1D1E22] text-white" : "bg-[#F3F4F6] text-slate-600"
+                      showAllLeads ? "bg-[#1D1D1F] text-white" : "bg-[#E8E8ED] text-[#424245]"
                     }`}
                   >
                     {showAllLeads ? "Viewing All" : `All (${callLeads.length})`}
@@ -911,7 +911,7 @@ export default function CallLeadsClient({
               </div>
 
               {batches.length === 0 ? (
-                <div className="flex flex-1 flex-col items-center justify-center rounded-xl bg-[#FAFBFB] p-6 text-center text-xs text-slate-400">
+                <div className="flex flex-1 flex-col items-center justify-center rounded-xl bg-[#F5F5F7] p-6 text-center text-xs text-[#6E6E73]">
                   No calling batches yet. Scrape a city or category to start dialing.
                 </div>
               ) : (
@@ -927,25 +927,25 @@ export default function CallLeadsClient({
                         }}
                         className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border p-3 transition ${
                           isSelected
-                            ? "border-[#1D1E22] bg-[#FAF4E6]/60"
-                            : "border-[#ECEEF2] bg-white hover:bg-[#FAFBFB]"
+                            ? "border-[#1D1D1F] bg-[#E8F2FC]/60"
+                            : "border-[#D2D2D7] bg-white hover:bg-[#F5F5F7]"
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate text-xs font-bold text-[#1D1E22]">{b.city}</span>
+                            <span className="truncate text-xs font-bold text-[#1D1D1F]">{b.city}</span>
                             {idx === 0 && (
-                              <span className="rounded-full bg-[#1D1E22] px-2 py-0.5 text-[9px] font-bold text-white">
+                              <span className="rounded-full bg-[#1D1D1F] px-2 py-0.5 text-[9px] font-bold text-white">
                                 LATEST
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                          <p className="mt-0.5 truncate text-[11px] text-[#6E6E73]">
                             {b.nicheLabel} · {formatCallTime(b.timestamp)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-[#1D1E22] ring-1 ring-[#ECEEF2]">
+                          <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-[#1D1D1F] ring-1 ring-[#D2D2D7]">
                             {b.count}
                           </span>
                           <button
@@ -955,7 +955,7 @@ export default function CallLeadsClient({
                               void handleDeleteBatch(b.key);
                             }}
                             aria-label={`Delete ${b.city} batch`}
-                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#6E6E73] hover:bg-rose-50 hover:text-rose-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -971,13 +971,13 @@ export default function CallLeadsClient({
           {/* Search & Outcome Filters */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1 sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E6E73]" />
               <input
                 type="text"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder="Search shop name or number..."
-                className="w-full rounded-full border border-[#ECEEF2] bg-[#FAFBFB] py-2 pl-10 pr-4 text-base outline-none focus:border-[#1D1E22] focus:bg-white sm:text-xs"
+                className="w-full rounded-full border border-[#D2D2D7] bg-[#F5F5F7] py-2 pl-10 pr-4 text-base outline-none focus:border-[#1D1D1F] focus:bg-white sm:text-xs"
               />
             </div>
 
@@ -996,8 +996,8 @@ export default function CallLeadsClient({
                   onClick={() => setOutcomeFilter(pill.id as typeof outcomeFilter)}
                   className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
                     outcomeFilter === pill.id
-                      ? "bg-[#1D1E22] text-white"
-                      : "bg-[#F3F4F6] text-slate-600 hover:text-[#1D1E22]"
+                      ? "bg-[#1D1D1F] text-white"
+                      : "bg-[#E8E8ED] text-[#424245] hover:text-[#1D1D1F]"
                   }`}
                 >
                   {pill.label}
@@ -1007,7 +1007,7 @@ export default function CallLeadsClient({
                 <button
                   type="button"
                   onClick={() => void handleUndoLast()}
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#FAF4E6] px-3 py-1.5 text-[11px] font-bold text-[#78350F]"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#E8F2FC] px-3 py-1.5 text-[11px] font-bold text-[#0066CC]"
                 >
                   <RotateCcw className="h-3 w-3" /> Undo
                 </button>
@@ -1017,9 +1017,9 @@ export default function CallLeadsClient({
 
           {/* Dialer Lead Cards */}
           {visibleLeads.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#E5E7EB] bg-[#FAFBFB] p-10 text-center">
-              <p className="text-sm font-bold text-[#1D1E22]">No calling leads match these filters</p>
-              <p className="mt-1 text-xs text-slate-400">
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] bg-[#F5F5F7] p-10 text-center">
+              <p className="text-sm font-bold text-[#1D1D1F]">No calling leads match these filters</p>
+              <p className="mt-1 text-xs text-[#6E6E73]">
                 Scrape a shop category &amp; city above, or clear your active filters.
               </p>
             </div>
@@ -1038,27 +1038,27 @@ export default function CallLeadsClient({
                     key={crm.id}
                     className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 transition ${
                       crm.msg_sent
-                        ? "border-[#ECEEF2] bg-[#FAFBFB]/80 opacity-85"
-                        : "border-[#ECEEF2] bg-white shadow-2xs"
+                        ? "border-[#D2D2D7] bg-[#F5F5F7]/80 opacity-85"
+                        : "border-[#D2D2D7] bg-white shadow-2xs"
                     }`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] font-bold text-slate-400">
+                            <span className="font-mono text-[11px] font-bold text-[#6E6E73]">
                               #{String(serialNumber).padStart(2, "0")}
                             </span>
-                            <h3 className="truncate text-sm font-bold text-[#1D1E22]">
+                            <h3 className="truncate text-sm font-bold text-[#1D1D1F]">
                               {crm.business_name}
                             </h3>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                            <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 font-semibold text-slate-600">
+                            <span className="rounded-full bg-[#E8E8ED] px-2 py-0.5 font-semibold text-[#424245]">
                               {crm.city}
                             </span>
                             {typeof scraped.rating === "number" && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FAF4E6] px-2 py-0.5 font-bold text-[#78350F]">
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#E8F2FC] px-2 py-0.5 font-bold text-[#0066CC]">
                                 <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
                                 {scraped.rating}
                                 {reviewText ? ` (${reviewText})` : ""}
@@ -1087,9 +1087,9 @@ export default function CallLeadsClient({
                         )}
                       </div>
 
-                      <p className="font-mono text-xs font-semibold text-[#1D1E22]">{telNumber}</p>
+                      <p className="font-mono text-xs font-semibold text-[#1D1D1F]">{telNumber}</p>
                       {cleanNotes && (
-                        <p className="line-clamp-1 text-[11px] text-slate-400">{cleanNotes}</p>
+                        <p className="line-clamp-1 text-[11px] text-[#6E6E73]">{cleanNotes}</p>
                       )}
                     </div>
 
@@ -1103,7 +1103,7 @@ export default function CallLeadsClient({
                             className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
                               outcome === opt.id
                                 ? opt.activeClass
-                                : "bg-[#F3F4F6] text-slate-600 hover:text-[#1D1E22]"
+                                : "bg-[#E8E8ED] text-[#424245] hover:text-[#1D1D1F]"
                             }`}
                           >
                             {opt.label}
@@ -1119,9 +1119,9 @@ export default function CallLeadsClient({
                               void handleUpdateOutcome(crm, outcome, true);
                             }
                           }}
-                          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#1D1E22] px-4 text-xs font-bold text-white transition hover:bg-[#2F3137]"
+                          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#0071E3] px-4 text-xs font-semibold text-white transition hover:bg-[#0066CC]"
                         >
-                          <PhoneCall className="h-3.5 w-3.5 text-[#F7D774]" />
+                          <PhoneCall className="h-3.5 w-3.5 text-[#FFFFFF]" />
                           Call Now
                         </a>
                         <button
@@ -1131,7 +1131,7 @@ export default function CallLeadsClient({
                             setCopiedId(crm.id);
                             setTimeout(() => setCopiedId((p) => (p === crm.id ? null : p)), 1800);
                           }}
-                          className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full bg-[#F3F4F6] px-3.5 text-xs font-semibold text-[#1D1E22] hover:bg-[#E7E9EE]"
+                          className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full bg-[#E8E8ED] px-3.5 text-xs font-semibold text-[#1D1D1F] hover:bg-[#D2D2D7]"
                         >
                           {copiedId === crm.id ? (
                             <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -1143,7 +1143,7 @@ export default function CallLeadsClient({
                         <button
                           type="button"
                           onClick={() => void handleUpdateOutcome(crm, crm.msg_sent ? "none" : outcome, !crm.msg_sent)}
-                          className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-full bg-[#FAFBFB] px-3.5 text-xs font-semibold text-slate-600 ring-1 ring-[#ECEEF2] hover:text-[#1D1E22]"
+                          className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-full bg-[#F5F5F7] px-3.5 text-xs font-semibold text-[#424245] ring-1 ring-[#D2D2D7] hover:text-[#1D1D1F]"
                         >
                           {crm.msg_sent ? "Undo" : "Mark Called"}
                         </button>

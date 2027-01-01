@@ -50,6 +50,27 @@ export function getDefaultWhatsAppTemplate(
   return templates.find((t) => t.isDefault) ?? templates[0] ?? DEFAULT_WA_TEMPLATES[0];
 }
 
+/**
+ * Strips trailing branch/city/address suffixes from Google Maps business titles
+ * e.g. "V-Mart – Udaipur – Sector 14 - Hiran Magri" -> "V-Mart"
+ */
+export function cleanShopName(rawName?: string | null, city?: string | null): string {
+  const trimmed = (rawName || "").trim();
+  if (!trimmed) return "";
+
+  // Split on common Google Maps branch separators: en-dash, em-dash, pipe, or spaced hyphen
+  let cleaned = trimmed.split(/\s+[–—|]\s+|\s+-\s+/)[0]?.trim() || trimmed;
+
+  // Also strip trailing ", <city>" if city matches
+  const cleanCity = (city || "").trim();
+  if (cleanCity) {
+    const escaped = cleanCity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned.replace(new RegExp(`,\\s*${escaped}.*$`, "i"), "").trim();
+  }
+
+  return cleaned || trimmed;
+}
+
 export function renderWhatsAppTemplate(
   body: string,
   values: {
@@ -61,10 +82,11 @@ export function renderWhatsAppTemplate(
     website?: string;
   }
 ): string {
-  const name = (values.name || values.business_name || "there").trim();
-  const businessName = (values.business_name || values.name || "your business").trim();
-  const category = (values.category || "local").trim();
   const city = (values.city || "your city").trim();
+  const shortName = cleanShopName(values.name || values.business_name, values.city);
+  const name = shortName || "there";
+  const businessName = shortName || "your business";
+  const category = (values.category || "local").trim();
   const phone = (values.phone || "").trim();
   const website = (values.website || "").trim();
 

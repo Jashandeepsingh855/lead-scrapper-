@@ -168,6 +168,7 @@ export default function WhatsAppOutreachClient({
   const [draftName, setDraftName] = useState("");
   const [draftBody, setDraftBody] = useState("");
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -1143,7 +1144,21 @@ export default function WhatsAppOutreachClient({
                     <button
                       key={v}
                       type="button"
-                      onClick={() => setDraftBody((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${v}`)}
+                      onClick={() => {
+                        const el = bodyTextareaRef.current;
+                        if (el && typeof el.selectionStart === "number") {
+                          const start = el.selectionStart;
+                          const end = el.selectionEnd ?? start;
+                          setDraftBody((prev) => `${prev.slice(0, start)}${v}${prev.slice(end)}`);
+                          requestAnimationFrame(() => {
+                            el.focus();
+                            const nextPos = start + v.length;
+                            el.setSelectionRange(nextPos, nextPos);
+                          });
+                        } else {
+                          setDraftBody((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${v}`);
+                        }
+                      }}
                       className="apple-pill cursor-pointer bg-[#F5F5F7] px-3 py-1 font-mono text-[12px] font-medium text-[#0066CC] hover:bg-[#E8F2FC]"
                     >
                       {v}
@@ -1157,6 +1172,7 @@ export default function WhatsAppOutreachClient({
                   Message
                 </label>
                 <textarea
+                  ref={bodyTextareaRef}
                   id="tpl-body"
                   rows={5}
                   value={draftBody}

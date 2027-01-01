@@ -22,7 +22,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
-  let response = NextResponse.next({ request });
+  const requestHeaders = new Headers(request.headers);
+  // Strip any client-supplied internal auth headers to prevent spoofing
+  requestHeaders.delete("x-leadflow-user-id");
+  requestHeaders.delete("x-leadflow-user-email");
+  requestHeaders.delete("x-leadflow-user-name");
+
+  let response = NextResponse.next({ request: { headers: requestHeaders } });
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -33,7 +39,7 @@ export async function proxy(request: NextRequest) {
         cookiesToSet.forEach(({ name, value }) => {
           request.cookies.set(name, value);
         });
-        response = NextResponse.next({ request });
+        response = NextResponse.next({ request: { headers: requestHeaders } });
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });
@@ -57,7 +63,15 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
-  if (!isLoginRoute && !isApiRoute) {
+  if (user && !isLoginRoute && !isApiRoute) {
+    requestHeaders.set("x-leadflow-user-id", user.id);
+    if (user.email) requestHeaders.set("x-leadflow-user-email", user.email);
+    if (typeof user.user_metadata?.full_name === "string") {
+      requestHeaders.set("x-leadflow-user-name", user.user_metadata.full_name);
+    }
+    const existingCookies = response.cookies.getAll();
+    response = NextResponse.next({ request: { headers: requestHeaders } });
+    existingCookies.forEach((c) => response.cookies.set(c));
     response.headers.set("Cache-Control", "private, no-store, max-age=0");
   }
 

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { getSupabaseConfig } from "./client";
@@ -64,8 +64,23 @@ export async function requireAuthenticatedUser(): Promise<{
   return { user, errorResponse: null };
 }
 
-/** Verify authenticated Supabase session inside Server Components; redirects immediately to /login */
+/**
+ * Verify authenticated Supabase session inside Server Components; redirects immediately to /login.
+ * Fast-paths using verified headers forwarded by proxy.ts to avoid a duplicate Supabase Auth HTTP call.
+ */
 export async function requirePageUser(): Promise<User> {
+  const hdrs = await headers();
+  const proxyUserId = hdrs.get("x-leadflow-user-id");
+  if (proxyUserId) {
+    const email = hdrs.get("x-leadflow-user-email") || undefined;
+    const fullName = hdrs.get("x-leadflow-user-name") || undefined;
+    return {
+      id: proxyUserId,
+      email,
+      user_metadata: fullName ? { full_name: fullName } : {},
+    } as User;
+  }
+
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
     redirect("/login");

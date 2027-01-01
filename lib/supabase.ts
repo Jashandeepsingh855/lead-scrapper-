@@ -317,7 +317,8 @@ export async function fetchLeadsFromSupabase(
   if (!supabase) return null;
   const client = supabase;
 
-  if (!options?.force && cachedLeads !== null && Date.now() - cachedLeadsAt < 2_500) {
+  // Reuse in-memory leads cache for 60s across tab switches; mutations invalidate it immediately
+  if (!options?.force && cachedLeads !== null && Date.now() - cachedLeadsAt < 60_000) {
     return cachedLeads;
   }
   if (inFlightLeadsPromise) {

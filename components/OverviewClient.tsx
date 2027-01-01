@@ -6,7 +6,11 @@ import { ArrowRight, MessageCircle, PhoneCall, Plus } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import type { CRMLead } from "@/lib/crm-types";
 import { filterLeadsByChannel, getCallOutcome, isCallLead, isWhatsAppLead } from "@/lib/crm";
-import { fetchLeadsFromSupabase, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  fetchLeadsFromSupabase,
+  getCachedMemoryLeads,
+  isSupabaseConfigured,
+} from "@/lib/supabase";
 import { readStorageJson, STORAGE_KEYS } from "@/lib/storage";
 
 function isTodayIso(iso?: string): boolean {
@@ -32,12 +36,16 @@ export default function OverviewClient({
 }: {
   initialUser: { id: string; email?: string; fullName?: string };
 }) {
-  const [waLeads, setWaLeads] = useState<CRMLead[]>(() =>
-    readStorageJson<CRMLead[]>(STORAGE_KEYS.leads, []).filter(isWhatsAppLead)
-  );
-  const [callLeads, setCallLeads] = useState<CRMLead[]>(() =>
-    readStorageJson<CRMLead[]>(STORAGE_KEYS.callLeads, []).filter(isCallLead)
-  );
+  const [waLeads, setWaLeads] = useState<CRMLead[]>(() => {
+    const mem = getCachedMemoryLeads();
+    if (mem) return filterLeadsByChannel(mem, "whatsapp");
+    return readStorageJson<CRMLead[]>(STORAGE_KEYS.leads, []).filter(isWhatsAppLead);
+  });
+  const [callLeads, setCallLeads] = useState<CRMLead[]>(() => {
+    const mem = getCachedMemoryLeads();
+    if (mem) return filterLeadsByChannel(mem, "call");
+    return readStorageJson<CRMLead[]>(STORAGE_KEYS.callLeads, []).filter(isCallLead);
+  });
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;

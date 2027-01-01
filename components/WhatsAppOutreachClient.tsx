@@ -83,11 +83,12 @@ const FOLLOW_UP_REGEX = /\[FOLLOW_UP:(\d{4}-\d{2}-\d{2})\]/;
 
 function getWaStatus(lead: CRMLead): WaStatus {
   const m = (lead.notes || "").match(WA_STATUS_REGEX);
-  if (m?.[1]) return m[1].toLowerCase() as WaStatus;
+  const tagStatus = m?.[1]?.toLowerCase() as WaStatus | undefined;
+  if (tagStatus && tagStatus !== "new" && tagStatus !== "ready") return tagStatus;
   if (lead.delivered) return "converted";
   if (lead.replied) return "replied";
   if (lead.msg_sent) return "sent";
-  return "ready";
+  return tagStatus ?? "ready";
 }
 
 function getFollowUpDate(lead: CRMLead): string {
@@ -258,9 +259,17 @@ export default function WhatsAppOutreachClient({
         );
       });
 
-    // Keep unsent leads on top so sent leads move behind automatically
-    const pending = filtered.filter((r) => r.status === "new" || r.status === "ready" || r.status === "opened");
-    const done = filtered.filter((r) => r.status !== "new" && r.status !== "ready" && r.status !== "opened");
+    // Keep strictly unsent leads on top; move opened/sent/handled leads below automatically
+    const isPending = (r: { crm: CRMLead; status: WaStatus }) =>
+      !r.crm.msg_sent && (r.status === "new" || r.status === "ready");
+    const pending = filtered.filter(isPending);
+    const done = filtered
+      .filter((r) => !isPending(r))
+      .sort((a, b) => {
+        const ta = a.crm.msg_sent_at || a.crm.last_updated || "";
+        const tb = b.crm.msg_sent_at || b.crm.last_updated || "";
+        return ta.localeCompare(tb);
+      });
     return [...pending, ...done].map((r, i) => ({ ...r, serial: i + 1 }));
   }, [leads, search, statusFilter, websiteFilter, minStars, minReviews]);
 
@@ -275,8 +284,15 @@ export default function WhatsAppOutreachClient({
     });
   }
 
-  async function persistLeadUpdate(updated: CRMLead) {
-    setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+  async function persistLeadUpdate(updated: CRMLead, moveToEnd = false) {
+    setLeads((prev) => {
+      const next = moveToEnd
+        ? [...prev.filter((l) => l.id !== updated.id), updated]
+        : prev.map((l) => (l.id === updated.id ? updated : l));
+      // Flush synchronously so iOS Safari switching to WhatsApp Business never drops the update
+      writeStorageJson(STORAGE_KEYS.leads, next);
+      return next;
+    });
     if (isSupabaseConfigured) {
       await upsertSingleLeadToSupabase(updated).catch(() => {});
     }
@@ -1015,18 +1031,29 @@ export default function WhatsAppOutreachClient({
                             rel="noreferrer"
                             onClick={(e) => {
                               e.preventDefault();
+                              void persistLeadUpdate(
+                                updateLeadWaMeta(crm, { status: "sent" }),
+                                true
+                              );
                               openWhatsAppChat(
                                 scraped.whatsappPhone || scraped.phone,
                                 message,
                                 "desktop",
                                 "business"
                               );
-                              void persistLeadUpdate(updateLeadWaMeta(crm, { status: "sent" }));
                             }}
-                            className="apple-pill inline-flex min-h-[40px] items-center gap-1.5 bg-[#03A10E] px-4 text-[13px] font-medium text-white hover:bg-[#02870B]"
+                            className={`apple-pill inline-flex min-h-[40px] items-center gap-1.5 px-4 text-[13px] font-medium text-white ${
+                              status === "sent" || crm.msg_sent
+                                ? "bg-[#6E6E73] hover:bg-[#424245]"
+                                : "bg-[#03A10E] hover:bg-[#02870B]"
+                            }`}
                           >
-                            <MessageCircle className="h-4 w-4" />
-                            WhatsApp
+                            {status === "sent" || crm.msg_sent ? (
+                              <Check className="h-4 w-4" />
+                            ) : (
+                              <MessageCircle className="h-4 w-4" />
+                            )}
+                            {status === "sent" || crm.msg_sent ? "Sent" : "WhatsApp"}
                           </a>
                           <button
                             type="button"

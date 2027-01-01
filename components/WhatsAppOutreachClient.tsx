@@ -627,13 +627,15 @@ export default function WhatsAppOutreachClient({
             {visibleLeads.length > 0 && (
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const exportCity =
+                    visibleLeads[0]?.crm.city?.trim() || cityInput.trim() || "";
                   void downloadVcf(
                     visibleLeads.map((v) => v.scraped),
-                    "WhatsAppLeads",
+                    exportCity,
                     "apple"
-                  )
-                }
+                  );
+                }}
                 className="apple-pill inline-flex h-10 cursor-pointer items-center gap-1.5 bg-[#E8E8ED] px-4 text-[13px] font-medium text-[#1D1D1F] hover:bg-[#D2D2D7]"
               >
                 <Download className="h-4 w-4" />

@@ -544,11 +544,12 @@ export default function CallLeadsClient({
   function handleExportVcf(platform: VcfPlatform) {
     if (visibleLeads.length === 0) return;
     const scrapedList = visibleLeads.map((v) => v.scraped);
-    void downloadVcf(
-      scrapedList,
-      activeBatch?.city || cityInput || "CallingList",
-      platform
-    );
+    const exportCity =
+      activeBatch?.city?.trim() ||
+      visibleLeads[0]?.crm.city?.trim() ||
+      cityInput.trim() ||
+      "";
+    void downloadVcf(scrapedList, exportCity, platform);
   }
 
   async function handleAddSingleKey() {

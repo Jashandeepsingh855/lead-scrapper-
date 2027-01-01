@@ -77,21 +77,23 @@ export function extractLocationFromQuery(query: string): string {
   return toTitleCase(trimmed);
 }
 
+import { cleanShopName } from "./wa-templates";
+
 /**
  * Automatically constructs the sequential contact name using:
- * [Original Business Title] + [Search Query Location] + [Serial Number]
+ * [Store Name] + [City Name] + [Serial Number]
  *
  * Example:
- * Title: "Brew House", Location: "Hanumangarh", Serial: 1
- * Output: "Brew House Hanumangarh 1"
+ * Title: "V-Mart – Udaipur – Sector 14", Location: "Udaipur", Serial: 1
+ * Output: "V-Mart Udaipur 1"
  */
 export function buildSequentialContactName(
   businessTitle: string,
   location: string,
   serialNumber: number
 ): string {
-  const cleanTitle = (businessTitle || "Business").trim();
   const cleanLocation = location.trim();
+  const cleanTitle = cleanShopName(businessTitle, cleanLocation) || "Business";
   const serial = Math.max(1, serialNumber);
 
   if (cleanLocation) {

@@ -21,6 +21,12 @@ function isTodayIso(iso?: string): boolean {
   );
 }
 
+function leadPhoneKey(lead: CRMLead): string {
+  const digits = (lead._whatsappPhone || lead.contact || "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits || lead.id;
+}
+
 export default function OverviewClient({
   initialUser,
 }: {
@@ -49,18 +55,47 @@ export default function OverviewClient({
   }, []);
 
   const stats = useMemo(() => {
-    const waTotal = waLeads.length;
-    const waSent = waLeads.filter((l) => l.msg_sent).length;
-    const waReplies = waLeads.filter((l) => l.replied).length;
-    const callTotal = callLeads.length;
-    const callsDone = callLeads.filter((l) => l.msg_sent).length;
-    const callbacksDue = callLeads.filter((l) => {
+    const waTotalKeys = new Set<string>();
+    const waSentKeys = new Set<string>();
+    const waReplyKeys = new Set<string>();
+    const waSentTodayKeys = new Set<string>();
+
+    for (const l of waLeads) {
+      const k = leadPhoneKey(l);
+      waTotalKeys.add(k);
+      if (l.msg_sent) {
+        waSentKeys.add(k);
+        if (isTodayIso(l.msg_sent_at)) waSentTodayKeys.add(k);
+      }
+      if (l.replied) waReplyKeys.add(k);
+    }
+
+    const callTotalKeys = new Set<string>();
+    const callsDoneKeys = new Set<string>();
+    const callbacksKeys = new Set<string>();
+    const callsTodayKeys = new Set<string>();
+
+    for (const l of callLeads) {
+      const k = leadPhoneKey(l);
+      callTotalKeys.add(k);
+      if (l.msg_sent) {
+        callsDoneKeys.add(k);
+        if (isTodayIso(l.msg_sent_at)) callsTodayKeys.add(k);
+      }
       const o = getCallOutcome(l);
-      return o === "callback" || o === "interested";
-    }).length;
-    const waSentToday = waLeads.filter((l) => l.msg_sent && isTodayIso(l.msg_sent_at)).length;
-    const callsToday = callLeads.filter((l) => l.msg_sent && isTodayIso(l.msg_sent_at)).length;
-    return { waTotal, waSent, waReplies, callTotal, callsDone, callbacksDue, waSentToday, callsToday };
+      if (o === "callback" || o === "interested") callbacksKeys.add(k);
+    }
+
+    return {
+      waTotal: waTotalKeys.size,
+      waSent: waSentKeys.size,
+      waReplies: waReplyKeys.size,
+      callTotal: callTotalKeys.size,
+      callsDone: callsDoneKeys.size,
+      callbacksDue: callbacksKeys.size,
+      waSentToday: waSentTodayKeys.size,
+      callsToday: callsTodayKeys.size,
+    };
   }, [waLeads, callLeads]);
 
   const hasAnyLeads = stats.waTotal > 0 || stats.callTotal > 0;

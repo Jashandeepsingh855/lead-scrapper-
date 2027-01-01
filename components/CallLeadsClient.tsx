@@ -1,20 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import AppShell from "@/components/AppShell";
 import {
   Check,
   Compass,
   Copy,
   Download,
   History,
-  Home,
-  Key,
-  Layers,
-  LogOut,
-  Menu,
   PhoneCall,
   RefreshCw,
   RotateCcw,
@@ -63,11 +57,8 @@ import {
   deleteLeadsFromSupabase,
   fetchLeadsFromSupabase,
   isSupabaseConfigured,
-  signOutUser,
-  subscribeAuthChanges,
   upsertLeadsToSupabase,
   upsertSingleLeadToSupabase,
-  type SupabaseAuthUser,
 } from "@/lib/supabase";
 import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage";
 
@@ -104,10 +95,6 @@ export default function CallLeadsClient({
 }: {
   initialUser: { id: string; email?: string; fullName?: string };
 }) {
-  const router = useRouter();
-  const [authUser, setAuthUser] = useState<SupabaseAuthUser | null>(null);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
   // Isolated Call Leads State
   const [callLeads, setCallLeads] = useState<CRMLead[]>(() =>
     readStorageJson<CRMLead[]>(STORAGE_KEYS.callLeads, []).filter(isCallLead)
@@ -156,7 +143,6 @@ export default function CallLeadsClient({
   const [keyValidationStatus, setKeyValidationStatus] = useState<string | null>(null);
   const [keySummaries, setKeySummaries] = useState<ApifyKeySummary[]>([]);
   const [isRefreshingKeys, setIsRefreshingKeys] = useState(false);
-  const [totalKeysConfigured, setTotalKeysConfigured] = useState(1);
 
   const flashSync = useCallback((msg: string) => {
     setSyncBadge(msg);
@@ -196,10 +182,7 @@ export default function CallLeadsClient({
       body: JSON.stringify({ action: "audit", customTokens: initialKeys, refresh: false }),
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { totalConfigured?: number; keys?: ApifyKeySummary[] } | null) => {
-        if (data && typeof data.totalConfigured === "number") {
-          setTotalKeysConfigured(Math.max(1, data.totalConfigured));
-        }
+      .then((data: { keys?: ApifyKeySummary[] } | null) => {
         if (data && Array.isArray(data.keys)) setKeySummaries(data.keys);
       })
       .catch(() => {});
@@ -208,12 +191,8 @@ export default function CallLeadsClient({
     Promise.resolve().then(() => {
       if (active) void hydrateFromSupabase(false);
     });
-    const unsub = subscribeAuthChanges((_evt, user) => {
-      setAuthUser(user);
-    });
     return () => {
       active = false;
-      unsub();
     };
   }, [hydrateFromSupabase]);
 
@@ -581,11 +560,6 @@ export default function CallLeadsClient({
     }
   }
 
-  async function handleSignOut() {
-    await signOutUser();
-    router.replace("/login");
-  }
-
   const refreshKeys = () => {
     setIsRefreshingKeys(true);
     fetch("/api/keys", {
@@ -594,10 +568,7 @@ export default function CallLeadsClient({
       body: JSON.stringify({ action: "audit", customTokens: customKeys, refresh: true }),
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { totalConfigured?: number; keys?: ApifyKeySummary[] } | null) => {
-        if (data && typeof data.totalConfigured === "number") {
-          setTotalKeysConfigured(Math.max(1, data.totalConfigured));
-        }
+      .then((data: { keys?: ApifyKeySummary[] } | null) => {
         if (data && Array.isArray(data.keys)) setKeySummaries(data.keys);
       })
       .catch(() => {})
@@ -605,152 +576,20 @@ export default function CallLeadsClient({
   };
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#F7F8FA] text-[#1D1E22]">
-      <div className="flex min-h-screen w-full flex-col lg:flex-row">
-        {/* Sidebar (Desktop) + Sticky Header (Mobile) */}
-        <aside className="sticky top-0 z-30 flex w-full shrink-0 flex-col border-b border-[#ECEEF2] bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur lg:h-screen lg:w-64 lg:border-b-0 lg:border-r lg:pt-0">
-          <div className="flex items-center justify-between px-4 py-3 lg:px-5 lg:py-6">
-            <Link href="/" prefetch={true} className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1D1E22] text-[#F7D774]">
-                <PhoneCall className="h-4 w-4" />
-              </span>
-              <div className="leading-tight">
-                <p className="text-sm font-bold tracking-tight text-[#1D1E22]">LeadFlow</p>
-                <p className="text-[10px] font-semibold text-slate-400">Cold Calling</p>
-              </div>
-            </Link>
-
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Open menu"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#F3F4F6] text-[#1D1E22] lg:hidden"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-          </div>
-
-          <nav className="hidden flex-1 flex-col gap-1 px-4 lg:flex">
-            <Link
-              href="/"
-              prefetch={true}
-              className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
-            >
-              <Home className="h-4 w-4" />
-              Dashboard
-            </Link>
-            <Link
-              href="/scrape"
-              prefetch={true}
-              className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
-            >
-              <Layers className="h-4 w-4" />
-              WhatsApp QR
-            </Link>
-            <Link
-              href="/call"
-              prefetch={true}
-              className="flex items-center gap-2.5 rounded-xl bg-[#1D1E22] px-3.5 py-2.5 text-xs font-bold text-white"
-            >
-              <PhoneCall className="h-4 w-4 text-[#F7D774]" />
-              Cold Calling
-            </Link>
-            <button
-              type="button"
-              onClick={() => setIsKeyModalOpen(true)}
-              className="mt-1 flex cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold text-slate-600 transition hover:bg-[#F3F4F6] hover:text-[#1D1E22]"
-            >
-              <Key className="h-4 w-4" />
-              API Keys ({totalKeysConfigured + customKeys.length})
-            </button>
-          </nav>
-
-          {mobileNavOpen && (
-            <div className="fixed inset-0 z-50 flex justify-end bg-[#1D1E22]/50 backdrop-blur-[2px] lg:hidden">
-              <div className="flex-1" onClick={() => setMobileNavOpen(false)} />
-              <div className="flex h-full w-72 max-w-[82vw] flex-col justify-between bg-white p-5 shadow-2xl">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold text-[#1D1E22]">Navigation</span>
-                    <button
-                      type="button"
-                      onClick={() => setMobileNavOpen(false)}
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3F4F6]"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Link
-                      href="/"
-                      onClick={() => setMobileNavOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-[#F3F4F6]"
-                    >
-                      <Home className="h-4 w-4" /> Dashboard
-                    </Link>
-                    <Link
-                      href="/scrape"
-                      onClick={() => setMobileNavOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-[#F3F4F6]"
-                    >
-                      <Layers className="h-4 w-4" /> WhatsApp QR
-                    </Link>
-                    <Link
-                      href="/call"
-                      onClick={() => setMobileNavOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl bg-[#1D1E22] px-3.5 py-2.5 text-xs font-bold text-white"
-                    >
-                      <PhoneCall className="h-4 w-4 text-[#F7D774]" /> Cold Calling
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileNavOpen(false);
-                        setIsKeyModalOpen(true);
-                      }}
-                      className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-[#F3F4F6]"
-                    >
-                      <Key className="h-4 w-4" /> API Keys ({totalKeysConfigured + customKeys.length})
-                    </button>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1D1E22] py-2.5 text-xs font-bold text-white"
-                >
-                  <LogOut className="h-3.5 w-3.5 text-[#F7D774]" /> Sign Out
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="hidden flex-col gap-2 px-5 pb-6 pt-4 lg:flex">
-            <div className="rounded-2xl bg-[#FAFBFB] p-3.5 text-xs">
-              <p className="truncate font-bold text-[#1D1E22]">
-                {authUser?.email || initialUser.email || "LeadFlow Workspace"}
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-400">Separate Calling Pool</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#222428] py-2.5 text-xs font-semibold text-white hover:bg-[#141518]"
-            >
-              <LogOut className="h-3.5 w-3.5 text-[#F7D774]" /> Sign Out
-            </button>
-          </div>
-        </aside>
-
-        {/* Main Cold Calling Workspace */}
-        <main className="flex min-w-0 flex-1 flex-col gap-5 bg-white p-4 sm:gap-6 sm:p-6 lg:p-8">
-          <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <AppShell userEmail={initialUser.email}>
+      <div className="space-y-6">
+          <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-[#1D1E22] sm:text-[26px]">
-                Cold Calling Desk
-              </h1>
-              <p className="mt-0.5 text-xs font-medium text-slate-400">
-                {callLeads.length} calling leads · Separate from WhatsApp QR leads
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-[#1D1D1F] sm:text-[38px]">
+                  Cold Calling
+                </h1>
+                <span className="rounded-full bg-[#E8F2FC] px-3 py-1 text-[11px] font-semibold text-[#0071E3]">
+                  Calling
+                </span>
+              </div>
+              <p className="mt-1 text-[15px] text-[#6E6E73]">
+                {callLeads.length} calling leads · Isolated from WhatsApp Outreach.
               </p>
             </div>
 
@@ -1315,7 +1154,6 @@ export default function CallLeadsClient({
               })}
             </div>
           )}
-        </main>
       </div>
 
       {isKeyModalOpen && (
@@ -1338,6 +1176,6 @@ export default function CallLeadsClient({
           onRefreshKeys={refreshKeys}
         />
       )}
-    </div>
+    </AppShell>
   );
 }

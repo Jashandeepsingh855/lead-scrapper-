@@ -1,5 +1,5 @@
 import { requirePageUser } from "@/lib/supabase/server";
-import LeadDashboardClient from "@/components/LeadDashboardClient";
+import OverviewClient from "@/components/OverviewClient";
 
 export const dynamic = "force-dynamic";
 
@@ -7,7 +7,7 @@ export default async function HomePage() {
   const user = await requirePageUser();
 
   return (
-    <LeadDashboardClient
+    <OverviewClient
       initialUser={{
         id: user.id,
         email: user.email,

@@ -1,23 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { SmoothScrollProvider } from "@/components/SmoothScroll";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: "--font-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
-  title: "LeadFlow | Local Lead Generation & Outreach Dashboard",
+  title: "LeadFlow — WhatsApp Outreach & Cold Calling",
   description:
-    "Local business lead scraper and WhatsApp outreach dashboard with Apify multi-key rotation, dual VCF contact export, and live Supabase sync.",
+    "Focused local business lead workspace with completely separate WhatsApp Outreach and Cold Calling workflows.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -38,9 +26,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        className={`${plusJakarta.variable} ${geistMono.variable} min-h-screen bg-[#B2B5B8] font-sans text-[#1D1E22] antialiased selection:bg-[#F7D774] selection:text-[#1D1E22]`}
-      >
+      <body className="min-h-screen bg-[#F5F5F7] font-sans text-[#1D1D1F] antialiased selection:bg-[#0071E3]/15 selection:text-[#1D1D1F]">
         <SmoothScrollProvider>{children}</SmoothScrollProvider>
       </body>
     </html>

@@ -1,26 +1,68 @@
 @import "tailwindcss";
 
+:root {
+  --apple-text: #1d1d1f;
+  --apple-text-secondary: #6e6e73;
+  --apple-text-alt: #424245;
+  --apple-canvas: #f5f5f7;
+  --apple-surface: #ffffff;
+  --apple-surface-neutral: #e8e8ed;
+  --apple-border: rgba(210, 210, 215, 0.64);
+  --apple-link: #0066cc;
+  --apple-accent: #0071e3;
+  --apple-green: #03a10e;
+  --apple-red: #e30000;
+  --apple-orange: #f56300;
+  --apple-shadow: 2px 4px 12px rgba(0, 0, 0, 0.08);
+  --apple-radius-card: 28px;
+  --apple-radius-pill: 980px;
+}
+
 @theme inline {
-  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
   html,
   body {
     min-height: 100%;
-    background-color: #B2B5B8;
-    color: #1D1E22;
+    background-color: var(--apple-canvas);
+    color: var(--apple-text);
     overflow-x: hidden;
+    font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
   h1, h2, h3, h4, h5, h6 {
     text-wrap: balance;
+    font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    letter-spacing: -0.02em;
   }
 
   p {
     text-wrap: pretty;
   }
+}
+
+.apple-card {
+  background-color: var(--apple-surface);
+  border-radius: 24px;
+  border: 1px solid rgba(210, 210, 215, 0.48);
+  box-shadow: 2px 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+@media (min-width: 640px) {
+  .apple-card {
+    border-radius: 28px;
+  }
+}
+
+.apple-pill {
+  border-radius: 980px;
+  transition: background-color 0.2s cubic-bezier(0.4, 0, 0.6, 1),
+    color 0.2s cubic-bezier(0.4, 0, 0.6, 1),
+    transform 0.15s cubic-bezier(0, 0, 0.5, 1);
 }
 
 .no-scrollbar {
@@ -32,7 +74,6 @@
   display: none;
 }
 
-/* Crisp minimal scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -43,12 +84,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D4D7DD;
+  background: rgba(134, 134, 139, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #9CA3AF;
+  background: rgba(134, 134, 139, 0.55);
 }
 
 @media (prefers-reduced-motion: reduce) {

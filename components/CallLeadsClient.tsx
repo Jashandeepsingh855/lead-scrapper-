@@ -347,44 +347,63 @@ export default function CallLeadsClient({
         if (data.warning) lastWarning = data.warning;
 
         let pollCount = 0;
+        let netRetries = 0;
         let offset = data.nextOffset ?? 0;
         while (!data.done) {
           if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
-          if (pollCount >= 180) throw new Error("Scrape timed out and remote run was aborted.");
+          if (pollCount >= 220) throw new Error("Scrape timed out and remote run was aborted.");
           setScrapePhase(
-            `${prefix}Polling Apify (${Math.max(1, Math.round(pollCount * 1.2))}s)${
+            `${prefix}Polling Apify (${Math.max(1, Math.round(pollCount * 1.5))}s)${
               accumulatedLeads.length > 0 ? ` (${accumulatedLeads.length} found)` : ""
             }...`
           );
           pollCount += 1;
-          await new Promise((r) => setTimeout(r, 1200));
+          await new Promise((r) => setTimeout(r, 1500));
 
-          const pollRes = await fetch("/api/scrape", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-            body: JSON.stringify({
-              action: "poll",
-              jobId: data.jobId,
-              runId: data.runId,
-              datasetId: data.datasetId,
-              activeKeyIndex: data.activeKeyIndex ?? 0,
-              offset,
-              limit: 100,
-              searchQuery: combinedQuery,
-              maxResults: chunkMax,
-              customApiTokens: customKeys.length > 0 ? customKeys : undefined,
-              websiteFilter,
-              minStars,
-              minReviews: minReviews > 0 ? minReviews : undefined,
-            }),
-          });
+          let pollRes: Response;
+          try {
+            pollRes = await fetch("/api/scrape", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({
+                action: "poll",
+                jobId: data.jobId,
+                runId: data.runId,
+                datasetId: data.datasetId,
+                activeKeyIndex: data.activeKeyIndex ?? 0,
+                offset,
+                limit: 100,
+                searchQuery: combinedQuery,
+                maxResults: chunkMax,
+                customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+                websiteFilter,
+                minStars,
+                minReviews: minReviews > 0 ? minReviews : undefined,
+              }),
+            });
+            netRetries = 0;
+          } catch (pollErr) {
+            if (controller.signal.aborted) throw pollErr;
+            netRetries += 1;
+            if (netRetries > 5) {
+              throw new Error(
+                accumulatedLeads.length > 0
+                  ? `Network dropped after collecting ${accumulatedLeads.length} leads.`
+                  : "Network connection failed. Check your internet and try again."
+              );
+            }
+            setScrapePhase(`Reconnecting (${netRetries}/5)...`);
+            continue;
+          }
           const pollRaw = await pollRes.text();
           let pollData = {} as ScrapeResponseBody & { done?: boolean };
           try {
             pollData = JSON.parse(pollRaw) as typeof pollData;
           } catch {
-            throw new Error(`Polling returned invalid response (${pollRes.status})`);
+            netRetries += 1;
+            if (netRetries > 5) throw new Error(`Polling returned invalid response (${pollRes.status})`);
+            continue;
           }
           if (!pollRes.ok && pollData.done) {
             throw new Error(pollData.error || `Scraper failed (${pollRes.status})`);

@@ -35,7 +35,6 @@ import {
   estimateScrapeCostUsd,
   hasRealWebsite,
   MIN_STARS_NUMERIC,
-  splitScrapeChunks,
 } from "@/lib/apify";
 import { buildWhatsAppUniversalUrl, openWhatsAppChat } from "@/lib/whatsapp";
 import { downloadVcf } from "@/lib/vcf";
@@ -187,11 +186,6 @@ export default function WhatsAppOutreachClient({
   const [conflictJobId, setConflictJobId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeRunRef = useRef<{ jobId?: string; runId?: string; activeKeyIndex?: number } | null>(null);
-
-  const customKeys = useMemo(
-    () => readStorageJson<string[]>(STORAGE_KEYS.apifyKeys, []),
-    []
-  );
 
   // Open scrape panel when arriving from /whatsapp?scrape=1
   useEffect(() => {
@@ -374,67 +368,79 @@ export default function WhatsAppOutreachClient({
     setConflictJobId(null);
     setScrapePhase("Starting Apify actor...");
 
+    const customKeys = readStorageJson<string[]>(STORAGE_KEYS.apifyKeys, []);
+    const collected: ScrapedLead[] = [];
+    let totalFiltered = 0;
+    let totalBilled = 0;
+    let hasUsage = false;
+
     try {
-      const chunks = splitScrapeChunks(resolvedMax, 100);
-      const collected: ScrapedLead[] = [];
-      let totalFiltered = 0;
-      let totalBilled = 0;
-      let hasUsage = false;
+      setScrapePhase("Starting Apify actor...");
 
-      for (let i = 0; i < chunks.length; i++) {
-        const chunkMax = chunks[i];
-        const prefix = chunks.length > 1 ? `Chunk ${i + 1}/${chunks.length} · ` : "";
-        setScrapePhase(`${prefix}Starting scrape...`);
-
-        const startRes = await fetch("/api/scrape", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            action: "start",
-            searchQuery: combinedQuery,
-            maxResults: chunkMax,
-            customApiTokens: customKeys.length > 0 ? customKeys : undefined,
-            forceFresh,
-            websiteFilter,
-            minStars,
-            minReviews: minReviews > 0 ? minReviews : undefined,
-          }),
-        });
-        const startText = await startRes.text();
-        let data = {} as ScrapeResponseBody & { done?: boolean };
+      let startRes: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          data = JSON.parse(startText) as typeof data;
-        } catch {
-          throw new Error(`Invalid server response (${startRes.status})`);
+          startRes = await fetch("/api/scrape", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              action: "start",
+              searchQuery: combinedQuery,
+              maxResults: resolvedMax,
+              customApiTokens: customKeys.length > 0 ? customKeys : undefined,
+              forceFresh,
+              websiteFilter,
+              minStars,
+              minReviews: minReviews > 0 ? minReviews : undefined,
+            }),
+          });
+          break;
+        } catch (netErr) {
+          if (controller.signal.aborted || attempt === 1) throw netErr;
+          setScrapePhase("Connection dropped — retrying...");
+          await new Promise((r) => setTimeout(r, 1500));
         }
-        if (!startRes.ok) {
-          if (startRes.status === 409 && data.jobId) setConflictJobId(data.jobId);
-          throw new Error(data.error || `Scrape failed (${startRes.status})`);
-        }
+      }
+      if (!startRes) throw new Error("Could not connect to scraper.");
 
-        activeRunRef.current = {
-          jobId: data.jobId,
-          runId: data.runId,
-          activeKeyIndex: data.activeKeyIndex,
-        };
-        if (typeof data.filteredOut === "number") totalFiltered += data.filteredOut;
-        if (data.leads?.length) collected.push(...data.leads);
+      const startText = await startRes.text();
+      let data = {} as ScrapeResponseBody & { done?: boolean };
+      try {
+        data = JSON.parse(startText) as typeof data;
+      } catch {
+        throw new Error(`Invalid server response (${startRes.status})`);
+      }
+      if (!startRes.ok) {
+        if (startRes.status === 409 && data.jobId) setConflictJobId(data.jobId);
+        throw new Error(data.error || `Scrape failed (${startRes.status})`);
+      }
 
-        let pollCount = 0;
-        let offset = data.nextOffset ?? 0;
-        while (!data.done) {
-          if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
-          if (pollCount >= 180) throw new Error("Scrape timed out.");
-          setScrapePhase(
-            `${prefix}Collecting leads (${Math.max(1, Math.round(pollCount * 1.2))}s)${
-              collected.length > 0 ? ` · ${collected.length} found` : ""
-            }`
-          );
-          pollCount += 1;
-          await new Promise((r) => setTimeout(r, 1200));
+      activeRunRef.current = {
+        jobId: data.jobId,
+        runId: data.runId,
+        activeKeyIndex: data.activeKeyIndex,
+      };
+      if (typeof data.filteredOut === "number") totalFiltered += data.filteredOut;
+      if (data.leads?.length) collected.push(...data.leads);
 
-          const pollRes = await fetch("/api/scrape", {
+      let pollCount = 0;
+      let netRetries = 0;
+      let offset = data.nextOffset ?? 0;
+      while (!data.done) {
+        if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+        if (pollCount >= 220) throw new Error("Scrape timed out.");
+        setScrapePhase(
+          `Collecting leads (${Math.max(1, Math.round(pollCount * 1.5))}s)${
+            collected.length > 0 ? ` · ${collected.length} found` : ""
+          }`
+        );
+        pollCount += 1;
+        await new Promise((r) => setTimeout(r, 1500));
+
+        let pollRes: Response;
+        try {
+          pollRes = await fetch("/api/scrape", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             signal: controller.signal,
@@ -447,32 +453,48 @@ export default function WhatsAppOutreachClient({
               offset,
               limit: 100,
               searchQuery: combinedQuery,
-              maxResults: chunkMax,
+              maxResults: resolvedMax,
               customApiTokens: customKeys.length > 0 ? customKeys : undefined,
               websiteFilter,
               minStars,
               minReviews: minReviews > 0 ? minReviews : undefined,
             }),
           });
-          const pollText = await pollRes.text();
-          let pollData = {} as ScrapeResponseBody & { done?: boolean };
-          try {
-            pollData = JSON.parse(pollText) as typeof pollData;
-          } catch {
-            throw new Error(`Invalid polling response (${pollRes.status})`);
+          netRetries = 0;
+        } catch (pollErr) {
+          if (controller.signal.aborted) throw pollErr;
+          netRetries += 1;
+          if (netRetries > 5) {
+            throw new Error(
+              collected.length > 0
+                ? `Network dropped after collecting ${collected.length} leads.`
+                : "Network connection failed. Check your internet and try again."
+            );
           }
-          if (!pollRes.ok && pollData.done) {
-            throw new Error(pollData.error || `Scrape failed (${pollRes.status})`);
-          }
-          if (typeof pollData.nextOffset === "number") offset = pollData.nextOffset;
-          if (typeof pollData.filteredOut === "number") totalFiltered += pollData.filteredOut;
-          if (pollData.leads?.length) collected.push(...pollData.leads);
-          if (pollData.done) {
-            data = pollData;
-            if (typeof pollData.actualUsageUsd === "number") {
-              totalBilled += pollData.actualUsageUsd;
-              hasUsage = true;
-            }
+          setScrapePhase(`Reconnecting (${netRetries}/5)...`);
+          continue;
+        }
+
+        const pollText = await pollRes.text();
+        let pollData = {} as ScrapeResponseBody & { done?: boolean };
+        try {
+          pollData = JSON.parse(pollText) as typeof pollData;
+        } catch {
+          netRetries += 1;
+          if (netRetries > 5) throw new Error(`Invalid polling response (${pollRes.status})`);
+          continue;
+        }
+        if (!pollRes.ok && pollData.done) {
+          throw new Error(pollData.error || `Scrape failed (${pollRes.status})`);
+        }
+        if (typeof pollData.nextOffset === "number") offset = pollData.nextOffset;
+        if (typeof pollData.filteredOut === "number") totalFiltered += pollData.filteredOut;
+        if (pollData.leads?.length) collected.push(...pollData.leads);
+        if (pollData.done) {
+          data = pollData;
+          if (typeof pollData.actualUsageUsd === "number") {
+            totalBilled += pollData.actualUsageUsd;
+            hasUsage = true;
           }
         }
       }
@@ -520,6 +542,7 @@ export default function WhatsAppOutreachClient({
   async function handleCancelScrape() {
     abortRef.current?.abort();
     const meta = activeRunRef.current;
+    const customKeys = readStorageJson<string[]>(STORAGE_KEYS.apifyKeys, []);
     await fetch("/api/scrape", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -569,19 +592,7 @@ export default function WhatsAppOutreachClient({
   });
 
   return (
-    <AppShell
-      userEmail={initialUser.email}
-      headerRight={
-        <button
-          type="button"
-          onClick={() => setShowScrapePanel((v) => !v)}
-          className="apple-pill inline-flex h-8 cursor-pointer items-center gap-1 bg-[#0071E3] px-3.5 text-[12px] font-medium text-white"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Scrape
-        </button>
-      }
-    >
+    <AppShell userEmail={initialUser.email}>
       <div className="space-y-6">
         {/* Page Header */}
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">

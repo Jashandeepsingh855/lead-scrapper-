@@ -1,7 +1,78 @@
-import type { CRMLead, CRMStatusFilter } from "./crm-types";
+import type { CallOutcome, CRMLead, CRMStatusFilter, LeadChannel } from "./crm-types";
 import type { ScrapedLead } from "./types";
 import { classifyNiche, getNicheMeta, type NicheCategory } from "./offers";
 import { extractLocationFromQuery } from "./vcf";
+
+export const CALL_CHANNEL_MARKER = "[CHANNEL:call]";
+const CALL_OUTCOME_REGEX = /\[OUTCOME:(no_answer|busy|callback|interested|not_interested)\]/i;
+
+export function isCallLead(lead: Pick<CRMLead, "notes" | "_channel">): boolean {
+  if (lead._channel === "call") return true;
+  if (lead._channel === "whatsapp") return false;
+  return typeof lead.notes === "string" && lead.notes.includes(CALL_CHANNEL_MARKER);
+}
+
+export function isWhatsAppLead(lead: Pick<CRMLead, "notes" | "_channel">): boolean {
+  return !isCallLead(lead);
+}
+
+export function filterLeadsByChannel(leads: CRMLead[], channel: LeadChannel): CRMLead[] {
+  return channel === "call" ? leads.filter(isCallLead) : leads.filter(isWhatsAppLead);
+}
+
+export function getCallOutcome(lead: Pick<CRMLead, "notes" | "_callOutcome">): CallOutcome {
+  if (lead._callOutcome && lead._callOutcome !== "none") return lead._callOutcome;
+  const match = (lead.notes || "").match(CALL_OUTCOME_REGEX);
+  if (match?.[1]) return match[1].toLowerCase() as CallOutcome;
+  return "none";
+}
+
+export function stripInternalLeadMarkers(notes?: string | null): string {
+  if (!notes) return "";
+  return notes
+    .replaceAll(CALL_CHANNEL_MARKER, "")
+    .replace(CALL_OUTCOME_REGEX, "")
+    .replace(/\s*·\s*·\s*/g, " · ")
+    .replace(/^[\s·]+|[\s·]+$/g, "")
+    .trim();
+}
+
+export function markLeadAsCall(lead: CRMLead): CRMLead {
+  const baseNotes = lead.notes || "";
+  const notes = baseNotes.includes(CALL_CHANNEL_MARKER)
+    ? baseNotes
+    : [baseNotes.trim(), CALL_CHANNEL_MARKER].filter(Boolean).join(" · ");
+  return {
+    ...lead,
+    notes,
+    _channel: "call",
+  };
+}
+
+export function applyCallOutcomeToLead(
+  lead: CRMLead,
+  outcome: CallOutcome,
+  called: boolean
+): CRMLead {
+  const cleaned = stripInternalLeadMarkers(lead.notes);
+  const parts = [cleaned, CALL_CHANNEL_MARKER];
+  if (outcome !== "none") {
+    parts.push(`[OUTCOME:${outcome}]`);
+  }
+  const now = new Date().toISOString();
+  return {
+    ...lead,
+    notes: parts.filter(Boolean).join(" · "),
+    msg_sent: called,
+    msg_sent_at: called ? lead.msg_sent_at || now : "",
+    replied: outcome === "interested" || outcome === "callback",
+    last_updated: now,
+    _channel: "call",
+    _called: called,
+    _calledAt: called ? lead._calledAt || now : "",
+    _callOutcome: outcome,
+  };
+}
 
 /** Format a review count compactly for badges (e.g. 128 -> "128", 1240 -> "1.2k"), returning null for 0/empty/NaN */
 export function formatReviewCount(count?: number | null): string | null {

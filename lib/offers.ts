@@ -107,7 +107,7 @@ export const SERVICE_PRESET_LABELS: Record<ServicePresetId, string> = {
 export const DEFAULT_OFFER_CONFIG: OfferSettingsConfig = {
   autoAttachMenuQr: true,
   autoAttachSmartQr: true,
-  preferCustomNicheTemplate: false,
+  preferCustomNicheTemplate: true,
   activeCategoryMessageMode: "pitch",
   whatsappApp: "business",
   baseDemoUrl: "",

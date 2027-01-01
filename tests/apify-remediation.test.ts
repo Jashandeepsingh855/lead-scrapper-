@@ -7,6 +7,15 @@ import {
   verifyTokenPool,
 } from "../lib/apify";
 import {
+  applyCallOutcomeToLead,
+  filterLeadsByChannel,
+  getCallOutcome,
+  isCallLead,
+  isWhatsAppLead,
+  markLeadAsCall,
+  stripInternalLeadMarkers,
+} from "../lib/crm";
+import {
   buildActorPayload,
   cancelScrapeJob,
   executeTrackedScrape,
@@ -604,4 +613,40 @@ test("16. Website, min rating, min review filters, social-link detection, and 2x
   assert.equal(normalized.leads[1].title, "Cafe 5");
   assert.equal(normalized.totalRaw, 5);
   assert.equal(normalized.filteredOut, 3);
+});
+
+test("17. WhatsApp QR and Cold Calling leads remain strictly isolated", () => {
+  const waLead = {
+    id: "wa-1",
+    business_name: "Cafe One",
+    city: "Jaipur",
+    niche: "Cafés & Restaurants",
+    contact: "919876543210",
+    msg_sent: false,
+    replied: false,
+    demo_sent: false,
+    details_received: false,
+    in_progress: false,
+    delivered: false,
+    notes: "★ 4.8 (120 reviews)",
+    msg_sent_at: "",
+    last_updated: "2027-01-01T00:00:00.000Z",
+  };
+  const callLead = markLeadAsCall({
+    ...waLead,
+    id: "call-1",
+    business_name: "Hardware Two",
+  });
+  const updatedCall = applyCallOutcomeToLead(callLead, "callback", true);
+
+  assert.equal(isWhatsAppLead(waLead), true);
+  assert.equal(isCallLead(callLead), true);
+  assert.equal(getCallOutcome(updatedCall), "callback");
+  assert.equal(updatedCall.msg_sent, true);
+  assert.equal(updatedCall.replied, true);
+  assert.equal(stripInternalLeadMarkers(updatedCall.notes), "★ 4.8 (120 reviews)");
+
+  const mixed = [waLead, updatedCall];
+  assert.deepEqual(filterLeadsByChannel(mixed, "whatsapp").map((l) => l.id), ["wa-1"]);
+  assert.deepEqual(filterLeadsByChannel(mixed, "call").map((l) => l.id), ["call-1"]);
 });

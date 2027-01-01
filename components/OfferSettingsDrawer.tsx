@@ -808,8 +808,8 @@ export default function OfferSettingsDrawer({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-2">
                       {[
-                        { id: "pitch" as const, label: "Pitch Message" },
-                        { id: "cold" as const, label: "Cold Message Template" },
+                        { id: "pitch" as const, label: "Default Message" },
+                        { id: "cold" as const, label: "Short / Cold" },
                       ].map((kind) => (
                         <button
                           key={kind.id}
@@ -837,7 +837,7 @@ export default function OfferSettingsDrawer({
                       ))}
                     </div>
                     <span className="rounded-full bg-[#E9F7EF] px-2.5 py-0.5 text-[10px] font-bold text-[#14532D]">
-                      Active on Outreach
+                      Auto-fills shop name &amp; city
                     </span>
                   </div>
                 </section>

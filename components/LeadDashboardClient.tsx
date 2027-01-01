@@ -78,6 +78,7 @@ import {
   clearCachedLeadState,
   exportCSV,
   filterByStatus,
+  filterLeadsByChannel,
   formatReviewCount,
   isClientBooted,
   markClientBooted,
@@ -431,9 +432,10 @@ export default function LeadDashboardClient({
     }
 
     setCrmLeads((prev) => {
+      const whatsappOnly = filterLeadsByChannel(sbLeads, "whatsapp");
       const map = new Map<string, CRMLead>();
-      prev.forEach((l) => map.set(l.id || l.contact, l));
-      sbLeads.forEach((l) => {
+      filterLeadsByChannel(prev, "whatsapp").forEach((l) => map.set(l.id || l.contact, l));
+      whatsappOnly.forEach((l) => {
         const k = l.id || l.contact;
         map.set(k, { ...(map.get(k) || {}), ...l });
       });
@@ -1658,7 +1660,16 @@ export default function LeadDashboardClient({
                             className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-[#FAF4E6] px-3.5 py-2.5 text-xs font-bold text-[#1D1E22] ring-1 ring-[#F2E6CA]"
                           >
                             <Compass className="h-4 w-4 shrink-0" />
-                            <span>Scrape New Leads</span>
+                            <span>WhatsApp QR</span>
+                          </Link>
+                          <Link
+                            href="/call"
+                            prefetch={true}
+                            onClick={() => setMobileNavOpen(false)}
+                            className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                          >
+                            <PhoneCall className="h-4 w-4 shrink-0" />
+                            <span>Cold Calling</span>
                           </Link>
                         </nav>
 
@@ -1717,7 +1728,14 @@ export default function LeadDashboardClient({
               prefetch={true}
               className="mt-3.5 w-full cursor-pointer rounded-full bg-[#222428] px-4 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#141518] active:scale-[0.98]"
             >
-              Scrape New Leads
+              WhatsApp QR
+            </Link>
+            <Link
+              href="/call"
+              prefetch={true}
+              className="mt-2 w-full cursor-pointer rounded-full bg-[#FAF4E6] px-4 py-2 text-center text-xs font-bold text-[#1D1E22] ring-1 ring-[#F2E6CA] transition hover:bg-[#F3E9CE]"
+            >
+              Cold Calling
             </Link>
           </div>
         </aside>

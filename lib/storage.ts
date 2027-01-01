@@ -3,6 +3,7 @@
  */
 export const STORAGE_KEYS = {
   leads: "leadflow_crm_leads",
+  callLeads: "leadflow_call_leads",
   apifyKeys: "leadflow_apify_keys",
   lastQuery: "leadflow_last_query",
   recentSearches: "leadflow_recent_searches",

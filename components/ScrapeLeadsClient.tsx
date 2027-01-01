@@ -48,6 +48,7 @@ import {
   clearCachedLeadState,
   crmToScrapedLead,
   deriveScrapeBatches,
+  filterLeadsByChannel,
   formatReviewCount,
   isClientBooted,
   markClientBooted,
@@ -256,9 +257,10 @@ export default function ScrapeLeadsClient({
           setShowAllLeads(false);
         } else {
           setCrmLeads((prev) => {
+            const whatsappOnly = filterLeadsByChannel(sbLeads, "whatsapp");
             const map = new Map<string, CRMLead>();
-            prev.forEach((l) => map.set(l.id || l.contact, l));
-            sbLeads.forEach((l) => {
+            filterLeadsByChannel(prev, "whatsapp").forEach((l) => map.set(l.id || l.contact, l));
+            whatsappOnly.forEach((l) => {
               const k = l.id || l.contact;
               map.set(k, { ...(map.get(k) || {}), ...l });
             });
@@ -1198,7 +1200,16 @@ export default function ScrapeLeadsClient({
                   className="absolute top-1.5 bottom-1.5 -left-3 w-1 rounded-r-full bg-[#1D1E22]"
                 />
                 <Compass className="h-4 w-4 shrink-0" />
-                <span>Scrape</span>
+                <span>WhatsApp QR</span>
+              </Link>
+
+              <Link
+                href="/call"
+                prefetch={true}
+                className="mx-3 flex items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] font-medium text-slate-500 transition hover:bg-[#F0F1F4] hover:text-[#1D1E22]"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" />
+                <span>Cold Calling</span>
               </Link>
 
               <button
@@ -1283,7 +1294,16 @@ export default function ScrapeLeadsClient({
                         className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-[#1D1E22] px-3.5 py-2.5 text-xs font-bold text-white"
                       >
                         <Compass className="h-4 w-4 shrink-0 text-[#F7D774]" />
-                        <span>Scrape Leads</span>
+                        <span>WhatsApp QR</span>
+                      </Link>
+                      <Link
+                        href="/call"
+                        prefetch={true}
+                        onClick={() => setMobileNavOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-semibold text-[#1D1E22] ring-1 ring-[#ECEEF2]"
+                      >
+                        <PhoneCall className="h-4 w-4 shrink-0" />
+                        <span>Cold Calling</span>
                       </Link>
                       <button
                         type="button"

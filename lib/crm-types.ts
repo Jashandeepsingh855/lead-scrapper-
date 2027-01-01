@@ -1,3 +1,13 @@
+export type LeadChannel = "whatsapp" | "call";
+
+export type CallOutcome =
+  | "none"
+  | "no_answer"
+  | "busy"
+  | "callback"
+  | "interested"
+  | "not_interested";
+
 // CRM lead row stored in Supabase
 export interface CRMLead {
   id: string;
@@ -25,6 +35,10 @@ export interface CRMLead {
   _reviewsCount?: number;
   _website?: string;
   _address?: string;
+  _channel?: LeadChannel;
+  _called?: boolean;
+  _calledAt?: string;
+  _callOutcome?: CallOutcome;
 }
 
 export type CRMCheckField =

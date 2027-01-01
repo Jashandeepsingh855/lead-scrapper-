@@ -233,9 +233,11 @@ export default function WhatsAppOutreachClient({
 
   const visibleLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // Assign permanent serial numbers from the original stable lead order (never renumbered on send)
     const filtered = leads
-      .map((crm) => ({
+      .map((crm, originalIdx) => ({
         crm,
+        serial: originalIdx + 1,
         scraped: crmToScrapedLead(crm),
         status: getWaStatus(crm),
         followUp: getFollowUpDate(crm),
@@ -253,25 +255,21 @@ export default function WhatsAppOutreachClient({
         }
         if (!q) return true;
         return (
-          crm.business_name.toLowerCase().includes(q) ||
+          String(crm.business_name).toLowerCase().includes(q) ||
           crm.city.toLowerCase().includes(q) ||
           crm.niche.toLowerCase().includes(q) ||
           scraped.phone.toLowerCase().includes(q)
         );
       });
 
-    // Keep strictly unsent leads on top; move opened/sent/handled leads below automatically
+    // Keep strictly unsent leads on top; sent/opened leads move below keeping their original #1, #2, #3 serial
     const isPending = (r: { crm: CRMLead; status: WaStatus }) =>
       !r.crm.msg_sent && (r.status === "new" || r.status === "ready");
     const pending = filtered.filter(isPending);
     const done = filtered
       .filter((r) => !isPending(r))
-      .sort((a, b) => {
-        const ta = a.crm.msg_sent_at || a.crm.last_updated || "";
-        const tb = b.crm.msg_sent_at || b.crm.last_updated || "";
-        return ta.localeCompare(tb);
-      });
-    return [...pending, ...done].map((r, i) => ({ ...r, serial: i + 1 }));
+      .sort((a, b) => a.serial - b.serial);
+    return [...pending, ...done];
   }, [leads, search, statusFilter, websiteFilter, minStars, minReviews]);
 
   function getRenderedMessage(crm: CRMLead, scraped: ScrapedLead): string {
@@ -285,11 +283,9 @@ export default function WhatsAppOutreachClient({
     });
   }
 
-  async function persistLeadUpdate(updated: CRMLead, moveToEnd = false) {
+  async function persistLeadUpdate(updated: CRMLead) {
     setLeads((prev) => {
-      const next = moveToEnd
-        ? [...prev.filter((l) => l.id !== updated.id), updated]
-        : prev.map((l) => (l.id === updated.id ? updated : l));
+      const next = prev.map((l) => (l.id === updated.id ? updated : l));
       // Flush synchronously so iOS Safari switching to WhatsApp Business never drops the update
       writeStorageJson(STORAGE_KEYS.leads, next);
       return next;
@@ -1033,8 +1029,7 @@ export default function WhatsAppOutreachClient({
                             onClick={(e) => {
                               e.preventDefault();
                               void persistLeadUpdate(
-                                updateLeadWaMeta(crm, { status: "sent" }),
-                                true
+                                updateLeadWaMeta(crm, { status: "sent" })
                               );
                               openWhatsAppChat(
                                 scraped.whatsappPhone || scraped.phone,
